@@ -418,3 +418,9 @@ html[data-rail="labels"] {
 .terminal-selection-handle::after {
   border-radius: 50% !important;
 }
+
+/* Workspace rows drop their numbered tab chips; the tab bar already shows
+   the focused workspace's tabs. */
+.workspace-tab-chips {
+  display: none;
+}
