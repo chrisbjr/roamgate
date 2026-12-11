@@ -180,3 +180,41 @@
     border-width: 1px 0 0;
   }
 }
+
+/* ===== square corners everywhere =====
+   Buttons, pills, inputs, chips, menus and dialogs all go square. Upstream
+   hardcodes radii in about 400 rules (no radius token) and a few inline
+   styles, so one !important reset is the only override that holds across
+   lazy chunks and upstream merges. */
+*,
+*::before,
+*::after {
+  border-radius: 0 !important;
+}
+
+/* Except things that only read as dots or spinners when round: status and
+   activity dots, loading spinners, colour swatches and the touch selection
+   handles. */
+.status-dot,
+.agent-status-icon-dot,
+.connection-browser-dot,
+.connection-runtime-dot,
+.menu-update-dot,
+.assistant-entry-running,
+.assistant-panel-status::before,
+.agent-history-chat-sending-mark,
+.agent-chat-activity-mark,
+.git-commit-row::after,
+.lifecycle-operation-mark,
+.terminal-loading-dot,
+.row-spinner,
+.assistant-spinner,
+.file-loading-spinner,
+.herdr-setup-spinner,
+.hook-loading-mark,
+.terminal-theme-dot,
+.config-accent-control button,
+.terminal-selection-handle,
+.terminal-selection-handle::after {
+  border-radius: 50% !important;
+}
