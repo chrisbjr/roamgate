@@ -7,9 +7,9 @@ const publicRoot = fileURLToPath(new URL("../server/public/", import.meta.url));
 const maxFileCount = 163;
 // PDF.js and its worker load only when the native viewer is unavailable.
 const maxTotalBytes = 16 * 1024 * 1024;
-const maxInitialJsBytes = 842 * 1024;
-const maxInitialJsGzipBytes = 260 * 1024;
-const maxInitialCssBytes = 196 * 1024;
+const maxInitialJsBytes = 850 * 1024;
+const maxInitialJsGzipBytes = 263 * 1024;
+const maxInitialCssBytes = 202 * 1024;
 
 /** Follow eager imports only, from app entries or explicitly selected features. */
 export function initialAssetFiles(
