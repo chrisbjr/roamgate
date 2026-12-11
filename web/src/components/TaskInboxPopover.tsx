@@ -81,7 +81,7 @@ export function TaskInboxPopover({
     <PopoverContent
       className="task-inbox-popover"
       align="end"
-      side={returnFocusTo ? "top" : "bottom"}
+      side={returnFocusTo ? "top" : "left"}
       collisionPadding={10}
       aria-labelledby="task-inbox-title"
       onCloseAutoFocus={() => {

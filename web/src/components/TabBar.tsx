@@ -16,6 +16,7 @@ import {
   useTabPins,
 } from "../tabPins";
 import { AgentStatusIcon } from "./AgentStatusIcon";
+import { ActionRailSlot } from "./personal/ActionRail";
 import { ConfirmDialog, TextInputDialog } from "./ModalDialogs";
 import {
   terminalComposerCloseWarning,
@@ -370,7 +371,7 @@ export function TabBar({
           >
             +
           </button>
-          <div className="tabbar-utilities">
+          <ActionRailSlot className="tabbar-utilities">
             <button
               type="button"
               className={inspectorOpen ? "is-active" : ""}
@@ -405,7 +406,7 @@ export function TabBar({
                 <span className="tabbar-change-count">{annotationCount}</span>
               ) : null}
             </button>
-          </div>
+          </ActionRailSlot>
         </div>
       ) : null}
       {createPortal(overlays, document.body)}

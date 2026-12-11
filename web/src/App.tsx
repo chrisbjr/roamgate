@@ -133,6 +133,7 @@ import { GlobalTooltip } from "./components/GlobalTooltip";
 import "./components/MobileTabSheet.css";
 import "./components/CreateWorkspaceDialog.css";
 import { requestClosePane, requestCloseTab, TabBar } from "./components/TabBar";
+import { ActionRail } from "./components/personal/ActionRail";
 import type { TerminalWorkspaceFileRequest } from "./components/TerminalView";
 import { WorkspaceTree } from "./components/WorkspaceTree";
 import { inspectorWasShown, rememberInspectorShown } from "./inspectorShown";
@@ -4200,7 +4201,7 @@ export default function App() {
       } ${zenMode && mobile ? "phone-zen" : ""} ${mobile && assistantVisible ? "assistant-view" : ""}`}
       data-mobile-more={mobile && mobileMoreOpen ? "open" : undefined}
     >
-      <header className="topbar">
+      <ActionRail mobile={mobile}>
         <div className="topbar-start">
           <div className="brand">
             <img
@@ -4239,6 +4240,7 @@ export default function App() {
               onOpenFile={openFileExplorerFile}
               onOpenDiffViewer={openDiffViewer}
               onShowShortcuts={mobile ? undefined : openShortcutCheatSheet}
+              side={mobile ? undefined : "left"}
             />
             {!mobile ? (
               <button
@@ -4287,7 +4289,7 @@ export default function App() {
             />
           </div>
         </div>
-      </header>
+      </ActionRail>
 
       {zenMode && !mobile ? (
         <button

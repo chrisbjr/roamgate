@@ -239,12 +239,14 @@ export function CommandCombobox({
   onOpenFile,
   onOpenDiffViewer,
   onShowShortcuts,
+  side,
 }: {
   onCreateWorkspace: () => void;
   onOpenFileExplorer?: (workspaceId?: string) => void;
   onOpenFile?: (workspaceId: string, entry: FileExplorerEntry) => void;
   onOpenDiffViewer?: (workspaceId?: string) => void;
   onShowShortcuts?: () => void;
+  side?: "left";
 }) {
   useShortcutPreferences();
   const s = useStoreSelector(
@@ -1150,6 +1152,7 @@ export function CommandCombobox({
         </PopoverTrigger>
         <PopoverContent
           className="command-popover"
+          side={side}
           align="end"
           onCloseAutoFocus={(event) => {
             if (document.querySelector(".modal-backdrop:not([hidden])"))

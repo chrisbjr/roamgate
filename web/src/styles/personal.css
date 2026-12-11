@@ -181,6 +181,121 @@
   }
 }
 
+/* ===== action rail (desktop) =====
+   ActionRail renders the top bar's contents (and the tab bar's Inspector and
+   Annotations buttons) in a fixed 44px column at the right edge; the body
+   keeps a 44px margin for it outside Zen. Expanded, the rail grows to the left over the
+   panes, so the terminal never resizes. The old wrappers are flattened:
+   every control is one full-width row. Kept terse for the initial CSS
+   budget: plain selector lists, because the build triples :is() with
+   vendor fallbacks. */
+.action-rail {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 120;
+  width: 44px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--shell-border);
+  background: var(--shell-panel);
+}
+
+.app:not(.zen) .action-rail ~ .body {
+  margin-right: 44px;
+}
+
+.action-rail.is-expanded {
+  width: 190px;
+}
+
+.action-rail .topbar-start,
+.action-rail .topbar-actions,
+.action-rail .topbar-command-group,
+.action-rail .tabbar-utilities,
+.action-rail-slot {
+  display: contents;
+}
+
+.action-rail button:not(.config-dropdown *) {
+  position: relative;
+  width: 100%;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 0 0 14px;
+  border: 0;
+  background: none;
+  color: var(--topbar-control-text);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.action-rail button:not(.config-dropdown *):hover,
+.action-rail button.is-active,
+.action-rail button[aria-expanded="true"]:not(.config-dropdown *) {
+  background: var(--topbar-control-hover-bg);
+  color: var(--text-strong);
+}
+
+/* Group separators; the menu and the toggle sit at the bottom. */
+.action-rail button.assistant-entry,
+.action-rail button.command-trigger,
+.action-rail .tabbar-utilities > :first-child,
+.action-rail .config-menu {
+  border-top: 1px solid var(--shell-border);
+}
+
+.action-rail .config-menu {
+  order: 1;
+  margin: auto 0 0;
+}
+
+/* The labels toggle, the rail's only direct button child. */
+.action-rail > button {
+  order: 1;
+}
+
+/* Collapsed: icons only; counts and the Ranger dot sit in the corner. */
+.action-rail:not(.is-expanded)
+  button:not(.config-dropdown *)
+  > :not(:first-child):not([class*="-count"]):not([class*="-running"]):not(
+    [class*="-dot"]
+  ),
+.action-rail:not(.is-expanded) .brand > span {
+  display: none;
+}
+
+.action-rail:not(.is-expanded) .tabbar-change-count,
+.action-rail:not(.is-expanded) .assistant-entry-running {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+}
+
+.action-rail:not(.is-expanded) > button svg {
+  rotate: 180deg;
+}
+
+/* Brand and connection picker sit at the top until the sidebar takes them. */
+.action-rail .brand {
+  padding: 8px 10px;
+}
+
+/* The menu opens to the left of the rail, bottom-aligned with its button. */
+.action-rail .config-dropdown {
+  inset: auto calc(100% + 8px) 0 auto;
+  max-height: calc(100vh - 60px);
+}
+
+/* Zen moves the rail off screen. Keyboard focus or a popover opened by a
+   shortcut brings it back, so the popover has an anchor. */
+.app.zen .action-rail:not(:focus-within):not(:has([data-state="open"])) {
+  transform: translateX(100%);
+}
+
 /* ===== square corners everywhere =====
    Buttons, pills, inputs, chips, menus and dialogs all go square. Upstream
    hardcodes radii in about 400 rules (no radius token) and a few inline
