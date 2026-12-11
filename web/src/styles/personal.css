@@ -250,8 +250,7 @@
   box-shadow: inset -2px 0 var(--accent);
 }
 
-/* Group separators; the menu, labels toggle and hide item sit at the
-   bottom. */
+/* Group separators; the menu and the labels toggle sit at the bottom. */
 .action-rail button.assistant-entry,
 .action-rail button.command-trigger,
 .action-rail .tabbar-utilities > :first-child,
@@ -294,9 +293,24 @@
   rotate: 180deg;
 }
 
-/* Brand and connection picker sit at the top until the sidebar takes them. */
+/* Brand and connection picker head the rail: logo and status dot when
+   collapsed; with labels the picker stacks its name over its status so
+   neither is cut short. */
 .action-rail .brand {
   padding: 8px 10px;
+}
+
+.action-rail.is-labels .connection-switcher-trigger {
+  height: auto;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  padding: 6px 10px 6px 14px;
+  text-align: left;
+}
+
+.action-rail.is-labels .connection-switcher-meta {
+  grid-area: 2 / 2;
 }
 
 /* The menu opens to the left of the rail, bottom-aligned with its button. */
@@ -313,34 +327,39 @@
   transform: translateX(100%);
 }
 
-/* Hidden: a flat tab in the tab bar's right end brings the rail back. It
-   sits under the rail, which covers it while a shortcut reveals the rail. */
-.action-rail-restore {
+/* The rail's hide/show button sits at the tab bar's right end, outside the
+   scrolling tab strip (the tab bar keeps room for it). Transparent, so the
+   tab bar's bottom line runs on beneath it to the rail. It stays under the
+   rail, which covers it while expanded or revealed by a shortcut. */
+.action-rail-switch {
   position: fixed;
   top: 0;
-  right: 0;
+  right: 44px;
   z-index: 119;
-  width: 28px;
+  width: 32px;
   height: 41px;
   display: grid;
   place-items: center;
   border: 0;
-  border-left: 1px solid var(--shell-border);
-  background: var(--shell-panel);
+  background: none;
   color: var(--muted);
 }
 
-.action-rail-restore:hover,
-.action-rail-restore:focus-visible {
+.action-rail.is-hidden ~ .action-rail-switch {
+  right: 0;
+}
+
+.action-rail-switch:hover,
+.action-rail-switch:focus-visible {
   color: var(--text-strong);
 }
 
-.app.zen .action-rail-restore {
+.app.zen .action-rail-switch {
   display: none;
 }
 
-.app:not(.zen) .action-rail.is-hidden ~ .body .tabbar {
-  padding-right: 28px;
+.app:not(.zen) .action-rail ~ .body .tabbar {
+  padding-right: 32px;
 }
 
 /* Toasts sat under the old top bar; they now clear the tab bar and the

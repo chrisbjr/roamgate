@@ -28,7 +28,7 @@ const typing = (target: EventTarget | null) =>
  * Phones keep the original top bar. Desktop renders the same element and
  * children as a full-height rail at the right edge: icons only, with labels
  * in a panel that overlays the panes (so the terminal never resizes), or
- * hidden behind a small tab at the right edge.
+ * hidden. A button at the tab bar's right end hides and shows it.
  */
 export function ActionRail({
   mobile,
@@ -42,6 +42,7 @@ export function ActionRail({
     return saved === "labels" || saved === "hidden" ? saved : "icons";
   });
   const toggleRef = useRef<HTMLButtonElement>(null);
+  const hidden = mode === "hidden";
 
   useEffect(() => {
     roamgateLocalStorage.setItem(MODE_KEY, mode);
@@ -112,7 +113,7 @@ export function ActionRail({
         {children}
         {mobile ? null : (
           <>
-            <RailTarget name="rail" className="action-rail-slot" />
+            <div className="action-rail-slot" ref={slotRef} />
             <button
               ref={toggleRef}
               type="button"
@@ -129,92 +130,50 @@ export function ActionRail({
               <ChevronRight size={15} aria-hidden="true" />
               <span>Labels</span>
             </button>
-            <button
-              type="button"
-              className="action-rail-hide"
-              title={shortcutTitle("Hide the action rail", "rail.toggle")}
-              onClick={() => setMode("hidden")}
-            >
-              <PanelRightClose size={15} aria-hidden="true" />
-              <span>Hide rail</span>
-            </button>
           </>
         )}
       </header>
-      {!mobile && mode === "hidden" ? (
+      {mobile ? null : (
         <button
           type="button"
-          className="action-rail-restore"
-          aria-label={shortcutTitle("Show the action rail", "rail.toggle")}
-          title={shortcutTitle("Show the action rail", "rail.toggle")}
-          onClick={() => setMode("icons")}
+          className="action-rail-switch"
+          aria-label={hidden ? "Show rail" : "Hide rail"}
+          title={shortcutTitle(
+            hidden ? "Show rail" : "Hide rail",
+            "rail.toggle",
+          )}
+          onClick={() => setMode(hidden ? "icons" : "hidden")}
         >
-          <PanelRightOpen size={14} aria-hidden="true" />
+          {hidden ? (
+            <PanelRightOpen size={15} aria-hidden="true" />
+          ) : (
+            <PanelRightClose size={15} aria-hidden="true" />
+          )}
         </button>
-      ) : null}
+      )}
     </>
   );
 }
 
-// Portal targets by name. A ref (not a one-off DOM query) registers each
-// target, so slots follow a target that remounts.
-const targets = new Map<string, Element>();
+// The rail's slot element. Its ref callback (not a one-off DOM query)
+// publishes it, so slots follow a slot that remounts.
+let slot: HTMLDivElement | null = null;
 const listeners = new Set<() => void>();
-const targetRefs = new Map<string, (element: Element | null) => void>();
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
   };
 };
-function targetRef(name: string) {
-  let ref = targetRefs.get(name);
-  if (!ref) {
-    ref = (element) => {
-      if (element) targets.set(name, element);
-      else targets.delete(name);
-      for (const listener of listeners) listener();
-    };
-    targetRefs.set(name, ref);
-  }
-  return ref;
-}
-
-/** A named place that `RailSlot`s render into. */
-export function RailTarget({
-  name,
-  className,
-}: {
-  name: string;
-  className: string;
-}) {
-  return <div className={className} ref={targetRef(name)} />;
-}
+const slotRef = (element: HTMLDivElement | null) => {
+  slot = element;
+  for (const listener of listeners) listener();
+};
 
 /**
- * Renders a div with `className` around `children` inside the target named
- * `to`, or in place when `to` is null.
- */
-export function RailSlot({
-  to,
-  className,
-  children,
-}: {
-  to: string | null;
-  className: string;
-  children: ReactNode;
-}) {
-  const target = useSyncExternalStore(subscribe, () =>
-    to ? (targets.get(to) ?? null) : null,
-  );
-  const content = <div className={className}>{children}</div>;
-  if (!to) return content;
-  return target && createPortal(content, target);
-}
-
-/**
- * The desktop action rail's slot, for controls owned by components outside
- * it (the tab bar's Inspector and Annotations buttons).
+ * Renders a div with `className` inside the desktop action rail, for
+ * controls owned by components outside it (the tab bar's Inspector and
+ * Annotations buttons).
  */
 export function ActionRailSlot({
   className,
@@ -223,9 +182,8 @@ export function ActionRailSlot({
   className: string;
   children: ReactNode;
 }) {
+  const target = useSyncExternalStore(subscribe, () => slot);
   return (
-    <RailSlot to="rail" className={className}>
-      {children}
-    </RailSlot>
+    target && createPortal(<div className={className}>{children}</div>, target)
   );
 }
