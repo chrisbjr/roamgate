@@ -118,3 +118,65 @@
   )::after {
   border-radius: 0;
 }
+
+/* ===== inspector and annotations =====
+   Both panels lose their floating-card frame, corners and shadow and meet
+   the terminal at a 1px line. WorkspaceInspectorHost.css, AnnotationPanel.css
+   and FilesystemBrowser.css load lazily, so these carry one extra class. */
+.workspace-inspector-slot > .workspace-inspector {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.inspector-dock-right .workspace-inspector-slot > .workspace-inspector {
+  border-left: 1px solid var(--shell-border);
+}
+
+.inspector-dock-bottom .workspace-inspector-slot > .workspace-inspector {
+  border-top: 1px solid var(--shell-border);
+}
+
+/* The 7px resize strip reads as terminal, not a gap; hover and focus keep
+   the app.css accent. The slot overlay mode drops its drop shadow. */
+.workspace-inspector-resizer {
+  border-radius: 0;
+  background: var(--terminal-bg);
+}
+
+.workspace-stage .workspace-inspector-slot {
+  box-shadow: none;
+}
+
+.workspace-inspector .file-tree {
+  border-radius: 0;
+}
+
+.app .annotation-panel {
+  border-width: 0 0 0 1px;
+  border-color: var(--shell-border);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Docked panels sit flush against the stage. When the surfaces wrap, the
+   panel moves below the stage, so its line moves to the top and the two
+   heights take back the 8px gap. */
+.workspace-surfaces {
+  gap: 0;
+}
+
+@container workspace-surfaces (max-width: 900px) {
+  .workspace-surfaces:is(.has-annotations, .has-assistant) > .workspace-stage {
+    height: 55%;
+  }
+
+  .workspace-surfaces.has-annotations > .annotation-panel,
+  .workspace-surfaces.has-assistant > .assistant-panel {
+    height: 45%;
+  }
+
+  .app .workspace-surfaces.has-annotations > .annotation-panel {
+    border-width: 1px 0 0;
+  }
+}
