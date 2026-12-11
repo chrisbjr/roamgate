@@ -1,0 +1,157 @@
+/* ===== personal build: flat, edge-to-edge shell and panes =====
+   Personal overrides for the `chris` branch only; not offered upstream. Every
+   override lives in this file, imported last in App.tsx, so merging upstream
+   releases stays a one-line conflict at most. Rules against eagerly loaded
+   CSS (app.css, TabBar.css, WorkspaceTree.css) win by source order at equal
+   specificity. TerminalView.css and PaneMoveMenu.css load with the lazy
+   terminal chunk, after this file, so rules against them add one class
+   (usually `.terminal-main >`) to win by specificity instead. */
+
+/* ===== shell (desktop) =====
+   Mobile already runs the body flush and keeps safe-area padding on .body,
+   so these stay desktop-only rather than resetting that padding. */
+:where(html:not([data-layout="mobile"])) {
+  /* Drop the 12px gutter around the sidebar and main column. */
+  .body {
+    padding: 0;
+  }
+
+  /* The inline grid keeps a 6px resizer column. The sidebar grows 5px into
+     it, and the resizer draws a 1px line in its last pixel, so the column
+     reads as a hairline while keeping its drag area. The hover and active
+     accent from app.css still fill the whole column. */
+  .sidebar {
+    margin-right: -5px;
+  }
+
+  .resizer {
+    position: relative;
+    z-index: 1;
+    border-radius: 0;
+    background:
+      linear-gradient(var(--shell-border), var(--shell-border)) right / 1px 100%
+      no-repeat;
+  }
+
+  /* Sidebar panels become one flat column; a 1px line separates the
+     workspace tree from a separate agents panel. */
+  .sidebar-content {
+    gap: 0;
+  }
+
+  .sidebar-content > .panel {
+    border: 0;
+    border-radius: 0;
+  }
+
+  .sidebar-content > .panel + .panel {
+    border-top: 1px solid var(--shell-border);
+  }
+}
+
+/* Tab bar and panes meet without a gap. Mobile already sets both to 0. */
+.main {
+  gap: 0;
+  padding-left: 0;
+}
+
+/* ===== tab bar =====
+   Flat strip; a 1px bottom line separates it from the panes. Zen still
+   hides it (TabBar.css). */
+.tabbar {
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+
+/* ===== panes =====
+   No frame or rounded corners, including the 8px split cell radius. */
+.terminal-main > .terminal-view,
+.pane-layout-cell .terminal-main > .terminal-view {
+  border: 0;
+  border-radius: 0;
+}
+
+/* Keep a 2px sliver so text does not touch the edge. Right stays 0 as
+   upstream (the scrollbar side). Also wins over the mobile padding. */
+.terminal-main > .terminal-view .xterm {
+  padding: 2px 0 2px 2px;
+}
+
+/* Focus no longer draws an outline or glow around the pane; the active split
+   pane is marked by the accent line below. TerminalView.css's selector list,
+   each with `.terminal-main >` added. */
+.terminal-main > .terminal-view:has(.xterm-helper-textarea:focus),
+.terminal-shell:has(.terminal-composer-input:focus)
+  .terminal-main
+  > .terminal-view,
+.app:has(.mobile-bottom-bar .terminal-composer-input:focus)
+  :is(.pane-layout-cell.is-active, .workspace-terminal-surface)
+  > .terminal-shell
+  .terminal-main
+  > .terminal-view {
+  outline: none;
+  box-shadow: none;
+}
+
+/* The drag grip sat 2px above the pane, inside the old 3px cell padding;
+   with flush edges it would clip, so it rests on the top edge instead. */
+.terminal-shell > .pane-drag-handle {
+  top: 0;
+}
+
+/* ===== split panes (desktop grid) =====
+   Each cell gives up its right and bottom pixel so the layout's background
+   shows through as a 1px divider. The layout grows 1px past its right and
+   bottom edges (clipped by .workspace-terminal-surface), so no line shows at
+   the outer edges. The resize handles still sit on the shared edges. */
+:where(html:not([data-layout="mobile"])) {
+  .pane-layout {
+    margin: 0 -1px -1px 0;
+    background: var(--shell-border);
+  }
+
+  .pane-layout-cell {
+    padding: 0 1px 1px 0;
+  }
+}
+
+/* The active split pane gets a 2px accent line on its top edge instead of a
+   frame. It overlays only the xterm top padding, so it never resizes the
+   terminal. The cell's own ::before/::after stay free for PaneMoveMenu's
+   swap overlays. */
+.pane-layout-cell.is-active > .terminal-shell::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 2;
+  height: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+/* Swap and place overlays drop their rounded corners to match the panes.
+   Their inset and the half-pane drop sides stay as PaneMoveMenu.css sets
+   them. */
+.app
+  :is(
+    .pane-layout-cell.is-swap-source,
+    .pane-layout-cell.is-swap-target,
+    .is-place-target
+  )::after {
+  border-radius: 0;
+}
+
+/* ===== mobile =====
+   Phones show one pane at a time today; if a stacked layout renders, a 1px
+   divider replaces the 6px gap. */
+:where(html[data-layout="mobile"]) {
+  .pane-layout {
+    gap: 0;
+  }
+
+  .pane-layout-cell + .pane-layout-cell {
+    border-top: 1px solid var(--shell-border);
+  }
+}
