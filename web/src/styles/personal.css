@@ -184,7 +184,8 @@
 /* ===== action rail (desktop) =====
    ActionRail renders the top bar's contents (and the tab bar's Inspector and
    Annotations buttons) in a fixed 44px column at the right edge; the body
-   keeps a 44px margin for it outside Zen. Expanded, the rail grows to the left over the
+   keeps a 44px margin for it outside Zen. It has three states (is-icons,
+   is-labels, is-hidden). With labels the rail grows to the left over the
    panes, so the terminal never resizes. The old wrappers are flattened:
    every control is one full-width row. Kept terse for the initial CSS
    budget: plain selector lists, because the build triples :is() with
@@ -202,11 +203,11 @@
   background: var(--shell-panel);
 }
 
-.app:not(.zen) .action-rail ~ .body {
+.app:not(.zen) .action-rail:not(.is-hidden) ~ .body {
   margin-right: 44px;
 }
 
-.action-rail.is-expanded {
+.action-rail.is-labels {
   width: 190px;
 }
 
@@ -240,7 +241,17 @@
   color: var(--text-strong);
 }
 
-/* Group separators; the menu and the toggle sit at the bottom. */
+/* Active items also carry a 2px accent line on the rail's outer edge. */
+.action-rail button.is-active,
+.action-rail
+  button[aria-expanded="true"]:not(.config-dropdown *):not(
+    .action-rail-toggle
+  ) {
+  box-shadow: inset -2px 0 var(--accent);
+}
+
+/* Group separators; the menu, labels toggle and hide item sit at the
+   bottom. */
 .action-rail button.assistant-entry,
 .action-rail button.command-trigger,
 .action-rail .tabbar-utilities > :first-child,
@@ -253,29 +264,33 @@
   margin: auto 0 0;
 }
 
-/* The labels toggle, the rail's only direct button child. */
 .action-rail > button {
   order: 1;
 }
 
-/* Collapsed: icons only; counts and the Ranger dot sit in the corner. */
-.action-rail:not(.is-expanded)
+/* Icons only: labels stay in the accessible name but take no room; counts
+   and the Ranger dot sit in the corner. */
+.action-rail:not(.is-labels)
   button:not(.config-dropdown *)
   > :not(:first-child):not([class*="-count"]):not([class*="-running"]):not(
     [class*="-dot"]
   ),
-.action-rail:not(.is-expanded) .brand > span {
-  display: none;
+.action-rail:not(.is-labels) .brand > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
-.action-rail:not(.is-expanded) .tabbar-change-count,
-.action-rail:not(.is-expanded) .assistant-entry-running {
+.action-rail:not(.is-labels) .tabbar-change-count,
+.action-rail:not(.is-labels) .assistant-entry-running {
   position: absolute;
   top: 3px;
   right: 3px;
 }
 
-.action-rail:not(.is-expanded) > button svg {
+.action-rail:not(.is-labels) .action-rail-toggle svg {
   rotate: 180deg;
 }
 
@@ -290,10 +305,52 @@
   max-height: calc(100vh - 60px);
 }
 
-/* Zen moves the rail off screen. Keyboard focus or a popover opened by a
-   shortcut brings it back, so the popover has an anchor. */
-.app.zen .action-rail:not(:focus-within):not(:has([data-state="open"])) {
+/* Zen, and the hidden state, move the rail off screen. Keyboard focus or a
+   popover opened by a shortcut brings it back, so the popover has an
+   anchor. */
+.app.zen .action-rail:not(:focus-within):not(:has([data-state="open"])),
+.action-rail.is-hidden:not(:focus-within):not(:has([data-state="open"])) {
   transform: translateX(100%);
+}
+
+/* Hidden: a flat tab in the tab bar's right end brings the rail back. It
+   sits under the rail, which covers it while a shortcut reveals the rail. */
+.action-rail-restore {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 119;
+  width: 28px;
+  height: 41px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-left: 1px solid var(--shell-border);
+  background: var(--shell-panel);
+  color: var(--muted);
+}
+
+.action-rail-restore:hover,
+.action-rail-restore:focus-visible {
+  color: var(--text-strong);
+}
+
+.app.zen .action-rail-restore {
+  display: none;
+}
+
+.app:not(.zen) .action-rail.is-hidden ~ .body .tabbar {
+  padding-right: 28px;
+}
+
+/* Toasts sat under the old top bar; they now clear the tab bar and the
+   rail. */
+:where(html:not([data-layout="mobile"])) .toast-viewport {
+  top: 46px;
+}
+
+html:has(.app:not(.zen) > .action-rail:not(.is-hidden)) .toast-viewport {
+  right: 60px;
 }
 
 /* ===== square corners everywhere =====

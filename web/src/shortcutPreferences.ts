@@ -52,6 +52,7 @@ const LATE_SHORTCUT_IDS: ShortcutId[] = [
   "terminal.focus",
   "shortcuts.show",
   "pane.chat",
+  "rail.toggle",
 ];
 export function validateShortcutPreset(value: unknown): ShortcutPreset {
   if (!value || typeof value !== "object")

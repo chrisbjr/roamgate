@@ -27,6 +27,7 @@ const base = {
   "annotations.toggle": ["Ctrl+Alt+A"],
   "assistant.toggle": ["Ctrl+Alt+Shift+A"],
   "zen.toggle": ["Ctrl+Alt+Z"],
+  "rail.toggle": ["Ctrl+Alt+R"],
   "panes.recent": ["Ctrl+Alt+J"],
   "plugin.herdrFloat.toggle": ["Ctrl+Alt+F"],
   "panes.search": ["Alt+K"],
@@ -114,6 +115,7 @@ export function defaultShortcutBindings(
       "annotations.toggle": ["Alt+Meta+A"],
       "assistant.toggle": ["Alt+Meta+Shift+A"],
       "zen.toggle": ["Meta+Shift+Z"],
+      "rail.toggle": ["Ctrl+Meta+R"],
       "panes.recent": ["Ctrl+Tab", "Ctrl+Shift+Tab"],
       // Meta+F is the system Find shortcut on macOS; use the Ctrl+Meta
       // chord already used for pane.left/right/up/down instead.
