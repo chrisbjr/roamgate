@@ -45,6 +45,17 @@
   .sidebar-content > .panel + .panel {
     border-top: 1px solid var(--shell-border);
   }
+
+  /* The agent layout switch fills the footer; its group keeps the
+     accessible name, so the "Agents" label goes. */
+  .sidebar .workspace-agent-layout-control > span {
+    display: none;
+  }
+
+  .sidebar .workspace-agent-layout-control > div,
+  .sidebar .workspace-agent-layout-control button {
+    flex: 1;
+  }
 }
 
 /* ===== tab bar =====
@@ -183,13 +194,20 @@
 
 /* ===== action rail (desktop) =====
    ActionRail renders the top bar's contents (and the tab bar's Inspector and
-   Annotations buttons) in a fixed 44px column at the right edge; the body
-   keeps a 44px margin for it outside Zen. It has three states (is-icons,
-   is-labels, is-hidden). With labels the rail grows to the left over the
-   panes, so the terminal never resizes. The old wrappers are flattened:
-   every control is one full-width row. Kept terse for the initial CSS
-   budget: plain selector lists, because the build triples :is() with
-   vendor fallbacks. */
+   Annotations buttons) in a fixed 44px column at the right edge, one
+   full-width row per control. With labels it grows left over the panes, so
+   the terminal never resizes. --rail-w is the room it takes: 0 when hidden,
+   in Zen and on phones. Plain selector lists keep the initial CSS budget,
+   because the build triples :is() with vendor fallbacks. */
+html {
+  --rail-w: 0px;
+}
+
+html[data-rail="icons"],
+html[data-rail="labels"] {
+  --rail-w: 44px;
+}
+
 .action-rail {
   position: fixed;
   top: 0;
@@ -203,8 +221,8 @@
   background: var(--shell-panel);
 }
 
-.app:not(.zen) .action-rail:not(.is-hidden) ~ .body {
-  margin-right: 44px;
+.action-rail ~ .body {
+  margin-right: var(--rail-w);
 }
 
 .action-rail.is-labels {
@@ -258,13 +276,13 @@
   border-top: 1px solid var(--shell-border);
 }
 
-.action-rail .config-menu {
+.action-rail .config-menu,
+.action-rail-toggle {
   order: 1;
-  margin: auto 0 0;
 }
 
-.action-rail > button {
-  order: 1;
+.action-rail .config-menu {
+  margin: auto 0 0;
 }
 
 /* Icons only: labels stay in the accessible name but take no room; counts
@@ -327,14 +345,12 @@
   transform: translateX(100%);
 }
 
-/* The rail's hide/show button sits at the tab bar's right end, outside the
-   scrolling tab strip (the tab bar keeps room for it). Transparent, so the
-   tab bar's bottom line runs on beneath it to the rail. It stays under the
-   rail, which covers it while expanded or revealed by a shortcut. */
+/* The hide/show switch sits at the tab bar's right end, transparent so the
+   tab bar's bottom line runs beneath it; the rail covers it when expanded. */
 .action-rail-switch {
   position: fixed;
   top: 0;
-  right: 44px;
+  right: var(--rail-w);
   z-index: 119;
   width: 32px;
   height: 41px;
@@ -343,10 +359,6 @@
   border: 0;
   background: none;
   color: var(--muted);
-}
-
-.action-rail.is-hidden ~ .action-rail-switch {
-  right: 0;
 }
 
 .action-rail-switch:hover,
@@ -366,10 +378,7 @@
    rail. */
 :where(html:not([data-layout="mobile"])) .toast-viewport {
   top: 46px;
-}
-
-html:has(.app:not(.zen) > .action-rail:not(.is-hidden)) .toast-viewport {
-  right: 60px;
+  right: calc(var(--rail-w) + 16px);
 }
 
 /* ===== square corners everywhere =====

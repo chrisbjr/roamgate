@@ -1178,7 +1178,7 @@ function ListenerSection({
   );
 }
 
-export function ConnectionSwitcher() {
+export function ConnectionSwitcher({ side }: { side?: "left" }) {
   const state = useStoreSelector(
     (snapshot) => ({
       activeConnectionId: snapshot.activeConnectionId,
@@ -1358,6 +1358,7 @@ export function ConnectionSwitcher() {
             className="connection-switcher-popover"
             role="menu"
             aria-label="Connections"
+            side={side}
             align="start"
             collisionPadding={8}
             onKeyDown={onMenuKeyDown}

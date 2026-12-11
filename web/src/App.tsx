@@ -4201,7 +4201,7 @@ export default function App() {
       } ${zenMode && mobile ? "phone-zen" : ""} ${mobile && assistantVisible ? "assistant-view" : ""}`}
       data-mobile-more={mobile && mobileMoreOpen ? "open" : undefined}
     >
-      <ActionRail mobile={mobile}>
+      <ActionRail mobile={mobile} zen={zenMode}>
         <div className="topbar-start">
           <div className="brand">
             <img
@@ -4215,7 +4215,7 @@ export default function App() {
             <span className="brand-title">Roamgate</span>
             <span className="brand-version">v{packageJson.version}</span>
           </div>
-          <ConnectionSwitcher />
+          <ConnectionSwitcher side={mobile ? undefined : "left"} />
         </div>
         <div className="topbar-actions">
           {!mobile ? (

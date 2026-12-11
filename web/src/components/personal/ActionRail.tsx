@@ -2,12 +2,16 @@ import { ChevronRight, PanelRightClose, PanelRightOpen } from "lucide-react";
 import {
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
-import { roamgateLocalStorage } from "../../browserStorage";
+import {
+  roamgateLocalStorage,
+  subscribeLocalStorage,
+} from "../../browserStorage";
 import { shortcutMatches, shortcutTitle } from "../../shortcutPreferences";
 
 // Personal build (`chris` branch): on desktop the top bar's contents live in
@@ -15,14 +19,21 @@ import { shortcutMatches, shortcutTitle } from "../../shortcutPreferences";
 
 type RailMode = "icons" | "labels" | "hidden";
 const MODE_KEY = "personal.rail";
-// Open layers that own Escape; the rail only collapses when none was open.
-const ESCAPE_OWNERS =
-  '.modal-backdrop, .context-menu, [role="dialog"], [role="menu"], [data-radix-popper-content-wrapper]';
 
-const typing = (target: EventTarget | null) =>
-  target instanceof Element &&
-  !target.closest(".xterm") &&
-  !!target.closest("input, textarea, select, [contenteditable]");
+const loadMode = (): RailMode => {
+  const saved = roamgateLocalStorage.getItem(MODE_KEY);
+  return saved === "labels" || saved === "hidden" ? saved : "icons";
+};
+
+// A copy of App.tsx's isEditableElement (not exported), so the rail
+// shortcut works wherever Zen's does.
+function isEditableElement(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.closest(".xterm")) return false;
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return true;
+  if (target.closest(".file-preview-code .cm-editor")) return false;
+  return target.isContentEditable;
+}
 
 /**
  * Phones keep the original top bar. Desktop renders the same element and
@@ -32,29 +43,47 @@ const typing = (target: EventTarget | null) =>
  */
 export function ActionRail({
   mobile,
+  zen,
   children,
 }: {
   mobile: boolean;
+  zen: boolean;
   children: ReactNode;
 }) {
-  const [mode, setMode] = useState<RailMode>(() => {
-    const saved = roamgateLocalStorage.getItem(MODE_KEY);
-    return saved === "labels" || saved === "hidden" ? saved : "icons";
-  });
+  const [mode, setMode] = useState(loadMode);
+  const railRef = useRef<HTMLElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const hidden = mode === "hidden";
 
   useEffect(() => {
-    roamgateLocalStorage.setItem(MODE_KEY, mode);
+    if (loadMode() !== mode) roamgateLocalStorage.setItem(MODE_KEY, mode);
   }, [mode]);
 
-  // The hide shortcut works in every state, like the other global ones.
+  useEffect(
+    () =>
+      subscribeLocalStorage((key) => {
+        if (key === null || key === MODE_KEY) setMode(loadMode());
+      }),
+    [],
+  );
+
+  // personal.css derives the rail's width (--rail-w) from this.
+  useLayoutEffect(() => {
+    if (mobile) return;
+    const root = document.documentElement;
+    root.dataset.rail = zen ? "hidden" : mode;
+    return () => {
+      delete root.dataset.rail;
+    };
+  }, [mobile, zen, mode]);
+
   useEffect(() => {
     if (mobile) return;
     const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
       if (
         event.defaultPrevented ||
-        typing(event.target) ||
+        isEditableElement(event.target) ||
         !shortcutMatches(event, "rail.toggle")
       )
         return;
@@ -69,35 +98,22 @@ export function ActionRail({
   }, [mobile]);
 
   // Expanded: a click anywhere but the toggle collapses the labels, and so
-  // does an Escape nothing else handled. Escape in the terminal or a text
-  // field stays theirs and leaves the rail open.
+  // does Escape inside the rail. A native listener, because the portaled
+  // Inspector and Annotations buttons are DOM (not React) descendants.
   useEffect(() => {
-    if (mobile || mode !== "labels") return;
-    const collapse = () => setMode("icons");
-    let owned = false;
+    const rail = railRef.current;
+    if (mobile || mode !== "labels" || !rail) return;
     const onClick = (event: MouseEvent) => {
-      if (!toggleRef.current?.contains(event.target as Node)) collapse();
-    };
-    const onEscapeStart = () => {
-      owned = !!document.querySelector(ESCAPE_OWNERS);
+      if (!toggleRef.current?.contains(event.target as Node)) setMode("icons");
     };
     const onEscape = (event: KeyboardEvent) => {
-      if (
-        event.key === "Escape" &&
-        !owned &&
-        !event.defaultPrevented &&
-        !(event.target instanceof Element && event.target.closest(".xterm")) &&
-        !typing(event.target)
-      )
-        collapse();
+      if (event.key === "Escape") setMode("icons");
     };
     window.addEventListener("click", onClick, { capture: true });
-    window.addEventListener("keydown", onEscapeStart, { capture: true });
-    window.addEventListener("keydown", onEscape);
+    rail.addEventListener("keydown", onEscape);
     return () => {
       window.removeEventListener("click", onClick, { capture: true });
-      window.removeEventListener("keydown", onEscapeStart, { capture: true });
-      window.removeEventListener("keydown", onEscape);
+      rail.removeEventListener("keydown", onEscape);
     };
   }, [mobile, mode]);
 
@@ -106,8 +122,15 @@ export function ActionRail({
   return (
     <>
       <header
+        ref={railRef}
         id={mobile ? undefined : "action-rail"}
-        className={mobile ? "topbar" : `action-rail is-${mode}`}
+        className={
+          mobile
+            ? "topbar"
+            : mode === "icons"
+              ? "action-rail"
+              : `action-rail is-${mode}`
+        }
         aria-label={mobile ? undefined : "Actions rail"}
       >
         {children}
