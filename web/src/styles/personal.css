@@ -468,3 +468,31 @@ html[data-rail="labels"] {
 .workspace-tab-chips {
   display: none;
 }
+
+/* ===== workspace tree rows (desktop) =====
+   Rows and the footer line run the full sidebar width (the panel keeps 8px
+   padding for the head and footer controls). The toggle chevron lines up
+   with the "Workspaces" heading, and nested rows shift with it so agent
+   icons stay under the workspace name. Row padding and nested margins are
+   inline styles, so the shifts use the toggle and nested padding instead. */
+:where(html:not([data-layout="mobile"])) {
+  .sidebar .workspace-tree-content {
+    margin: 0 -8px;
+    padding: 0;
+  }
+
+  .sidebar .workspace-group-toggle {
+    margin-left: -3px;
+  }
+
+  .sidebar .agent-row.is-nested {
+    padding-left: 1px;
+  }
+
+  .sidebar .workspace-agent-layout-control {
+    margin-right: -8px;
+    margin-left: -8px;
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+}
