@@ -219,6 +219,8 @@ html[data-rail="labels"] {
   flex-direction: column;
   border-left: 1px solid var(--shell-border);
   background: var(--shell-panel);
+  /* Only Zen animates (and so delays) the slide. */
+  transition: none;
 }
 
 .action-rail ~ .body {
@@ -291,7 +293,7 @@ html[data-rail="labels"] {
   button:not(.config-dropdown *)
   > :not(:first-child):not([class*="-count"]):not([class*="-running"]):not(
     [class*="-dot"]
-  ),
+  ):not(.connection-switcher-warning),
 .action-rail:not(.is-labels) .brand > span {
   position: absolute;
   width: 1px;
@@ -301,7 +303,8 @@ html[data-rail="labels"] {
 }
 
 .action-rail:not(.is-labels) .tabbar-change-count,
-.action-rail:not(.is-labels) .assistant-entry-running {
+.action-rail:not(.is-labels) .assistant-entry-running,
+.action-rail:not(.is-labels) .connection-switcher-warning {
   position: absolute;
   top: 3px;
   right: 3px;
@@ -331,18 +334,59 @@ html[data-rail="labels"] {
   grid-area: 2 / 2;
 }
 
+.action-rail.is-labels .connection-switcher-warning {
+  grid-area: 2 / 1;
+}
+
+/* The browser warning outranks the rail's flat button reset, open or not;
+   its border is an inset outline, left to the focus ring when focused. */
+.action-rail button.connection-switcher-trigger.has-browser-warning {
+  background: var(--warning-soft);
+}
+
+.action-rail
+  button.connection-switcher-trigger.has-browser-warning:not(:focus-visible) {
+  outline: 1px solid rgba(240, 196, 83, 0.4);
+  outline-offset: -1px;
+}
+
 /* The menu opens to the left of the rail, bottom-aligned with its button. */
 .action-rail .config-dropdown {
   inset: auto calc(100% + 8px) 0 auto;
   max-height: calc(100vh - 60px);
 }
 
-/* Zen, and the hidden state, move the rail off screen. Keyboard focus or a
-   popover opened by a shortcut brings it back, so the popover has an
-   anchor. */
-.app.zen .action-rail:not(:focus-within):not(:has([data-state="open"])),
-.action-rail.is-hidden:not(:focus-within):not(:has([data-state="open"])) {
+/* Zen, and the hidden state, move the rail off screen. Keyboard focus, the
+   menu or a popover (one opened by a shortcut needs its anchor) bring it
+   back; a pointer-clicked button does not pin it. In Zen, as with upstream's
+   top bar, hovering the exit tab or the rail reveals it, and it hides after
+   a delay so the pointer can cross from the tab to the rail. No hover reveal
+   when hidden: the terminal scrollbar lives at that edge. */
+.app.zen:not(:has(.zen-island:hover))
+  .action-rail:not(:hover):not(:has(:focus-visible)):not(
+    :has([data-state="open"])
+  ):not(:has(.config-dropdown)),
+.app:not(.zen)
+  .action-rail.is-hidden:not(:has(:focus-visible)):not(
+    :has([data-state="open"])
+  ):not(:has(.config-dropdown)) {
   transform: translateX(100%);
+  transition-delay: 0.6s;
+}
+
+.app.zen .action-rail {
+  transition: transform 0.15s ease;
+}
+
+/* A popover opened from the keyboard must not measure a sliding anchor. */
+.app.zen .action-rail:has([data-state="open"]) {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app.zen .action-rail {
+    transition-duration: 0s;
+  }
 }
 
 /* The hide/show switch sits at the tab bar's right end, transparent so the

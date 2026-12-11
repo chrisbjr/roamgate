@@ -8,11 +8,13 @@ import {
   useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
+import { activeTerminalInput } from "../../activeTerminalInput";
 import {
   roamgateLocalStorage,
   subscribeLocalStorage,
 } from "../../browserStorage";
 import { shortcutMatches, shortcutTitle } from "../../shortcutPreferences";
+import { CONFIG_MENU_ID } from "../ConfigMenu";
 
 // Personal build (`chris` branch): on desktop the top bar's contents live in
 // a right action rail. Styles are in styles/personal.css.
@@ -79,12 +81,20 @@ export function ActionRail({
 
   useEffect(() => {
     if (mobile) return;
+    // The same guards as App.tsx's global shortcuts: nothing fires while
+    // composing, typing, or with a dialog, popover or menu open (the
+    // shortcut settings dialog records keys behind its .modal-backdrop).
     const onKey = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey)) return;
       if (
+        !shortcutMatches(event, "rail.toggle") ||
         event.defaultPrevented ||
+        event.isComposing ||
+        event.keyCode === 229 ||
         isEditableElement(event.target) ||
-        !shortcutMatches(event, "rail.toggle")
+        document.querySelector(
+          ".modal-backdrop, .command-popover, .context-menu, .task-inbox-popover",
+        ) ||
+        document.getElementById(CONFIG_MENU_ID)
       )
         return;
       event.preventDefault();
@@ -96,6 +106,22 @@ export function ActionRail({
     return () =>
       window.removeEventListener("keydown", onKey, { capture: true });
   }, [mobile]);
+
+  // Focus inside the rail reveals it (personal.css), so hiding it or
+  // entering Zen hands focus to the terminal, as the terminal.focus shortcut
+  // does; otherwise the focused control would pin the rail over the panes.
+  useEffect(() => {
+    const active = document.activeElement;
+    if (
+      mobile ||
+      !(hidden || zen) ||
+      !(active instanceof HTMLElement) ||
+      !railRef.current?.contains(active)
+    )
+      return;
+    activeTerminalInput(document)?.focus({ preventScroll: true });
+    if (document.activeElement === active) active.blur();
+  }, [mobile, hidden, zen]);
 
   // Expanded: a click anywhere but the toggle collapses the labels, and so
   // does Escape inside the rail. A native listener, because the portaled
