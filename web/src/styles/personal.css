@@ -95,12 +95,13 @@
 /* The active split pane gets a 2px accent line on its top edge instead of a
    frame. It overlays only the xterm top padding, so it never resizes the
    terminal. The cell's own ::before/::after stay free for PaneMoveMenu's
-   swap overlays. */
+   swap overlays. z-index 4 sits above the agent chat layer (3) and below
+   the drag grip (7) and swap overlays (5, 6). */
 .pane-layout-cell.is-active > .terminal-shell::before {
   content: "";
   position: absolute;
   inset: 0 0 auto;
-  z-index: 2;
+  z-index: 4;
   height: 2px;
   background: var(--accent);
   pointer-events: none;
