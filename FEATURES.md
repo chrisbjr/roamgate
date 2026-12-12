@@ -153,6 +153,9 @@ Inspector state is scoped to each checkout; see
   urgent agent state (working, blocked, done). Click a chip to open that tab,
   on any server. As the row narrows, extra tabs fold into a +N marker, down
   to one chip.
+- In **Nested**, a workspace with agents shows a dot before its name in the
+  color of the agent that most needs attention (blocked, done, working, idle),
+  also while the workspace is collapsed. Hover it for a count of each state.
 - **Show all tabs** under the Agents switch lists tabs without an agent under
   their workspace in Nested and Separate (disabled in Compact); click one to
   open it, on any server. Each browser keeps its own choice.
