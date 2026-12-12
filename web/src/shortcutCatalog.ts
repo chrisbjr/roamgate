@@ -64,6 +64,8 @@ const descriptions: [ShortcutId, string, string][] = [
   ],
   ["terminal.halfPageUp", "Scroll history up half a page", "Terminal"],
   ["terminal.halfPageDown", "Scroll history down half a page", "Terminal"],
+  ["terminal.jumpToEnd", "Jump to the end of the session", "Terminal"],
+  ["terminal.jumpToStart", "Jump to the start of the session", "Terminal"],
   ["terminal.multiline", "Send multiline Enter to the agent", "Terminal"],
   ["terminal.altEnter", "Send Alt-modified Enter to the agent", "Terminal"],
   ["terminal.ctrlEnter", "Send Ctrl-modified Enter to the agent", "Terminal"],

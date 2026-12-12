@@ -362,6 +362,61 @@ describe("shortcut matching and validation", () => {
       expect(terminalShortcutSequence(key, bindings)).toBeNull();
     },
   );
+  test.each([
+    ["terminal.jumpToEnd", "End", "\x1b[1;5F"],
+    ["terminal.jumpToStart", "Home", "\x1b[1;5H"],
+  ] as const)(
+    "%s sends Ctrl+%s bytes by default and when remapped",
+    (id, key, sequence) => {
+      const keydown = {
+        type: "keydown",
+        key,
+        code: key,
+        keyCode: 0,
+        ctrlKey: true,
+        altKey: false,
+        shiftKey: false,
+        metaKey: false,
+        isComposing: false,
+      };
+      for (const platform of ["linux", "mac", "windows"] as const) {
+        expect(
+          terminalShortcutSequence(keydown, defaultShortcutBindings(platform)),
+        ).toBe(sequence);
+      }
+      const bindings = linux();
+      bindings[id] = ["Ctrl+Alt+ArrowDown"];
+      const remapped = {
+        ...keydown,
+        key: "ArrowDown",
+        code: "ArrowDown",
+        altKey: true,
+      };
+      expect(terminalShortcutSequence(remapped, bindings)).toBe(sequence);
+      expect(terminalShortcutSequence(keydown, bindings)).toBeNull();
+      expect(
+        terminalShortcutSequence({ ...remapped, type: "keyup" }, bindings),
+      ).toBeNull();
+    },
+  );
+});
+
+test("older presets gain the jump shortcuts without replacing saved keys", () => {
+  for (const base of ["mac", "windows", "linux"] as const) {
+    const defaults = defaultShortcutBindings(base);
+    const bindings: Partial<ShortcutBindings> = { ...defaults };
+    delete bindings["terminal.jumpToEnd"];
+    delete bindings["terminal.jumpToStart"];
+    expect(
+      validateShortcutPreset({ ...preset(), base, bindings }).bindings,
+    ).toEqual(defaults);
+
+    bindings["terminal.lineEnd"] = ["Ctrl+End"];
+    const loaded = validateShortcutPreset({ ...preset(), base, bindings });
+    expect(loaded.bindings["terminal.lineEnd"]).toEqual(["Ctrl+End"]);
+    expect(loaded.bindings["terminal.jumpToEnd"]).toEqual([]);
+    expect(loaded.bindings["terminal.jumpToStart"]).toEqual(["Ctrl+Home"]);
+  }
 });
 
 describe("shortcut preset persistence and exchange", () => {

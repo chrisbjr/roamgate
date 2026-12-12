@@ -53,6 +53,8 @@ const LATE_SHORTCUT_IDS: ShortcutId[] = [
   "shortcuts.show",
   "pane.chat",
   "rail.toggle",
+  "terminal.jumpToEnd",
+  "terminal.jumpToStart",
 ];
 export function validateShortcutPreset(value: unknown): ShortcutPreset {
   if (!value || typeof value !== "object")

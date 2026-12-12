@@ -550,6 +550,7 @@ and is skipped, with a note, on a browser that does not match.
 | File Explorer                                                         | `Cmd+Shift+E`           | `Ctrl+Alt+E`                            |
 | Diff Viewer                                                           | `Ctrl+Shift+G`          | `Ctrl+Alt+G`                            |
 | Agent history                                                         | `Cmd+Shift+H`           | `Ctrl+Alt+H`                            |
+| Jump to session start / end                                           | `Ctrl+Home/End`         | `Ctrl+Home/End`                         |
 | Search raw preview / diff                                             | `Cmd+F`                 | `Ctrl+F`                                |
 | Send composer / add review comment / pre-fill agent (focused surface) | `Cmd+Enter`             | `Ctrl+Enter`                            |
 | Copy review feedback (in Annotations)                                 | `Cmd+Shift+C`           | `Ctrl+Shift+C`                          |

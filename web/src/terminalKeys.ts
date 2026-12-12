@@ -30,6 +30,8 @@ export function terminalShortcutSequence(
     "terminal.lineStart": "\x01",
     "terminal.lineEnd": "\x05",
     "terminal.deleteToStart": "\x15",
+    "terminal.jumpToEnd": "\x1b[1;5F",
+    "terminal.jumpToStart": "\x1b[1;5H",
   } as const;
   for (const id of Object.keys(sequences) as (keyof typeof sequences)[]) {
     if (matchesShortcut(event, id, bindings)) return sequences[id];

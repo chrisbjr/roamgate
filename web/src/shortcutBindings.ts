@@ -56,6 +56,8 @@ const base = {
   "terminal.pageDown": ["PageDown"],
   "terminal.halfPageUp": ["Alt+PageUp"],
   "terminal.halfPageDown": ["Alt+PageDown"],
+  "terminal.jumpToEnd": ["Ctrl+End"],
+  "terminal.jumpToStart": ["Ctrl+Home"],
   "terminal.multiline": ["Shift+Enter"],
   "terminal.altEnter": ["Alt+Enter"],
   "terminal.ctrlEnter": ["Ctrl+Enter"],
