@@ -195,6 +195,33 @@
   font-weight: 500;
 }
 
+/* The colour of the workspace's agent that most needs attention, in the
+   agent rows' colours. */
+.workspace-agent-dot {
+  flex: 0 0 6px;
+  width: 6px;
+  height: 6px;
+  margin-right: 2px;
+  border-radius: 999px;
+  background: var(--muted);
+}
+
+.workspace-agent-dot.is-working {
+  background: var(--yellow);
+}
+
+.workspace-agent-dot.is-blocked {
+  background: var(--red);
+}
+
+.workspace-agent-dot.is-done {
+  background: var(--blue);
+}
+
+.workspace-agent-dot.is-idle {
+  background: var(--green);
+}
+
 .workspace-pin {
   flex: 0 0 auto;
   color: var(--muted);

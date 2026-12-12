@@ -114,6 +114,7 @@ import {
   exportSessionForConnection,
   groupAgentPanesByWorkspace,
   paneHasAgentHistory,
+  summarizeWorkspaceAgents,
 } from "./agentSession";
 import {
   focusTreeItem,
@@ -1442,6 +1443,7 @@ function WorkspaceRow({
   const workspaceFocused = current && w.focused;
   const tabs = source?.tabs ?? s.tabs;
   const paneIdsToShow = nestedAgentPaneIds(agents, tabs);
+  const agentSummary = summarizeWorkspaceAgents(agents);
   const isChild = depth > 0;
   const hasChildren = children.length > 0;
   const hasNestedItems = hasChildren || agents.length > 0 || tabRows.length > 0;
@@ -1669,6 +1671,14 @@ function WorkspaceRow({
         ) : (
           <span className="twisty" aria-hidden="true" />
         )}
+        {agentSummary ? (
+          <span
+            className={`workspace-agent-dot is-${agentSummary.status}`}
+            title={agentSummary.label}
+            aria-label={agentSummary.label}
+            role="img"
+          />
+        ) : null}
         <strong
           // A worktree's name mostly repeats its repository's: what tells it
           // apart is its end.

@@ -441,6 +441,7 @@ html[data-rail="labels"] {
    handles. */
 .status-dot,
 .agent-status-icon-dot,
+.workspace-agent-dot,
 .connection-browser-dot,
 .connection-runtime-dot,
 .menu-update-dot,
