@@ -1201,8 +1201,6 @@ export function TerminalView({
     (direction: "up" | "down", amount: "full" | "half" = "full") => {
       const term = termRef.current;
       if (!term) return;
-      if (shouldAvoidVirtualKeyboard() && composerModeRef.current !== "direct")
-        blurTerminalInput();
       const targetTerminalId =
         desiredTerminalRef.current ?? paneTerminalIdRef.current;
       if (
@@ -3631,6 +3629,10 @@ export function TerminalView({
     );
     if (!execution) return;
     if (execution.type === "scroll") {
+      // A tapped page button must not leave focus that raises the virtual
+      // keyboard; a physical page key keeps focus (it implies a keyboard).
+      if (shouldAvoidVirtualKeyboard() && composerModeRef.current !== "direct")
+        blurTerminalInput();
       scrollPage(execution.direction, execution.amount);
     } else {
       sendControl(execution.bytes);

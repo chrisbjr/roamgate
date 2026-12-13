@@ -1004,6 +1004,26 @@ async function registerDomTests() {
     }
   });
 
+  test("a physical page key keeps terminal focus on a touch device", async () => {
+    await mount();
+    container.className = "workspace-terminal-surface";
+    await frame(false);
+    const term = currentTerminal();
+    act(() => activeTerminalInput(document)?.focus({ preventScroll: true }));
+    expect(document.activeElement === term.textarea).toBe(true);
+    const event = new browser.KeyboardEvent("keydown", {
+      key: "PageUp",
+      code: "PageUp",
+      keyCode: 33,
+      cancelable: true,
+    }) as unknown as KeyboardEvent;
+    await act(async () => {
+      expect(term.keyHandler(event)).toBe(false);
+    });
+    expect(scrollCalls()).toHaveLength(1);
+    expect(document.activeElement === term.textarea).toBe(true);
+  });
+
   for (const mode of ["composer", "direct"] as const) {
     for (const endpoint of [false, true]) {
       test(`${mode} shortcut buttons preserve the ${endpoint ? "semantic" : "legacy"} transport`, async () => {
