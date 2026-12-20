@@ -30,31 +30,54 @@ export function claudeProjectDirectory(cwd: string, root?: string): string {
   );
 }
 
-/** The transcript last written for a directory, on this host. */
-export async function newestClaudeTranscript(
+const TRANSCRIPT_CANDIDATES = 12;
+
+/** A directory's most recently written transcripts on this host, newest first. */
+export async function recentClaudeTranscripts(
   cwd: string,
   root?: string,
-): Promise<SessionFile | null> {
+): Promise<SessionFile[]> {
   const directory = claudeProjectDirectory(cwd, root);
   let names: string[];
   try {
     names = await readdir(directory);
   } catch {
-    return null;
+    return [];
   }
-  let newest: SessionFile | null = null;
+  const found: SessionFile[] = [];
   for (const name of names) {
     if (!name.endsWith(".jsonl")) continue;
     const path = join(directory, name);
     try {
       const info = await stat(path);
-      if (info.isFile() && (!newest || info.mtimeMs > newest.mtimeMs))
-        newest = { path, mtimeMs: info.mtimeMs, size: info.size };
+      if (info.isFile())
+        found.push({ path, mtimeMs: info.mtimeMs, size: info.size });
     } catch {
       // Removed meanwhile.
     }
   }
-  return newest;
+  return found
+    .sort((a, b) => b.mtimeMs - a.mtimeMs)
+    .slice(0, TRANSCRIPT_CANDIDATES);
+}
+
+const foldTitle = (title: string) =>
+  title.replace(/\s+/g, " ").trim().toLowerCase();
+
+/**
+ * Whether a transcript's title is the one a pane's terminal shows. A long
+ * title is cut on the pane's side, ending in an ellipsis.
+ */
+export function sameSessionTitle(
+  transcript: string | undefined,
+  pane: string | undefined,
+): boolean {
+  if (!transcript || !pane) return false;
+  const a = foldTitle(transcript);
+  const b = foldTitle(pane);
+  if (a === b) return true;
+  const cut = b.replace(/(?:…|\.\.\.)$/, "").trimEnd();
+  return cut !== b && cut.length >= 12 && a.startsWith(cut);
 }
 
 const TRANSCRIPT_LOOKUP_MS = 5_000;
@@ -64,20 +87,20 @@ const TRANSCRIPT_LOOKUP_MS = 5_000;
  * folder of some hundred transcripts on every call is wasted work.
  */
 export function cachedTranscriptFinder(
-  find: (cwd: string) => Promise<SessionFile | null>,
+  find: (cwd: string) => Promise<SessionFile[]>,
   now: () => number = Date.now,
 ) {
   const known = new Map<
     string,
-    { at: number; file: Promise<SessionFile | null> }
+    { at: number; files: Promise<SessionFile[]> }
   >();
   return (cwd: string) => {
     const cached = known.get(cwd);
-    if (cached && now() - cached.at < TRANSCRIPT_LOOKUP_MS) return cached.file;
+    if (cached && now() - cached.at < TRANSCRIPT_LOOKUP_MS) return cached.files;
     if (known.size > 200) known.clear();
-    const file = find(cwd);
-    known.set(cwd, { at: now(), file });
-    return file;
+    const files = find(cwd);
+    known.set(cwd, { at: now(), files });
+    return files;
   };
 }
 
@@ -94,21 +117,16 @@ const paneCwd = (agent: Record<string, unknown>) =>
  * connection, gets its title only. A session Herdr calls blocked also
  * gets its screen, where its question is. One unreadable session never
  * hides the rest.
- *
- * Herdr reports a pane's Claude session only with its Claude integration
- * installed. Without it, the one Claude pane of a directory gets that
- * directory's newest transcript; panes that share a directory cannot be
- * told apart and get no card.
  */
 export function createSessionCardLister(
   herdrCall: HerdrCall,
   files: AgentSessionFileAccess,
   context: AgentSessionResolverContext,
   readCard = createSessionCardReader(),
-  findTranscript: (
+  findTranscripts: (
     cwd: string,
-  ) => Promise<SessionFile | null> = cachedTranscriptFinder((cwd) =>
-    newestClaudeTranscript(cwd),
+  ) => Promise<SessionFile[]> = cachedTranscriptFinder((cwd) =>
+    recentClaudeTranscripts(cwd),
   ),
 ) {
   /** The lines on a waiting session's screen, where its question is. */
@@ -136,12 +154,18 @@ export function createSessionCardLister(
     }
   }
 
-  /** A Claude pane's card, from the transcript Herdr or its folder names. */
+  /**
+   * A Claude pane's card. Herdr names the pane's transcript when its Claude
+   * integration is installed. Without it, the pane gets the transcript in
+   * its folder whose session title is the one its terminal shows: another
+   * session of that folder (a second pane, a scheduled run) has another
+   * title, and a pane whose title matches none gets no card.
+   */
   async function readTranscriptCard(
     agent: Record<string, unknown>,
     paneId: string,
-    onlyClaudePaneOfItsFolder: boolean,
-  ) {
+    paneTitle: string | undefined,
+  ): Promise<Pick<SessionCardEntry, "card" | "written_at" | "excerpt">> {
     try {
       const resolved = await resolveAgentSessionInfo(
         { pane_id: paneId },
@@ -149,17 +173,27 @@ export function createSessionCardLister(
         files,
         context,
       );
+      let file = resolved.file;
       const cwd = paneCwd(agent);
-      const file =
-        resolved.file ??
-        (resolved.status === "missing_session" &&
-        cwd &&
-        onlyClaudePaneOfItsFolder
-          ? await findTranscript(cwd)
-          : null);
-      return file ? await readCard(file) : undefined;
+      if (!file && resolved.status === "missing_session" && cwd && paneTitle)
+        for (const candidate of await findTranscripts(cwd)) {
+          const peek = await readCard(candidate, { shallow: true });
+          if (sameSessionTitle(peek.session_title, paneTitle)) {
+            file = candidate;
+            break;
+          }
+        }
+      if (!file) return {};
+      // The session's title stays here; the pane's own goes with the entry.
+      const { card, written_at, excerpt } = await readCard(file);
+      return {
+        ...(card ? { card } : {}),
+        ...(written_at ? { written_at } : {}),
+        ...(excerpt ? { excerpt } : {}),
+      };
     } catch {
       // Missing or unreadable: the title stands in.
+      return {};
     }
   }
 
@@ -178,12 +212,6 @@ export function createSessionCardLister(
         : [];
     const isClaude = (agent: Record<string, unknown>) =>
       normalizeAgentName(String(agent.agent ?? "")) === "claude";
-    const claudePanesIn = new Map<string, number>();
-    for (const agent of agents)
-      if (isClaude(agent)) {
-        const cwd = paneCwd(agent);
-        claudePanesIn.set(cwd, (claudePanesIn.get(cwd) ?? 0) + 1);
-      }
     const cards: SessionCardEntry[] = [];
     let next = 0;
     // Bound filesystem work when many agents are open.
@@ -205,11 +233,7 @@ export function createSessionCardLister(
           if (files.remote || !isClaude(agent)) continue;
           Object.assign(
             entry,
-            await readTranscriptCard(
-              agent,
-              agent.pane_id,
-              claudePanesIn.get(paneCwd(agent)) === 1,
-            ),
+            await readTranscriptCard(agent, agent.pane_id, name),
           );
         }
       }),

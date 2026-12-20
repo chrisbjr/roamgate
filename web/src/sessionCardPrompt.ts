@@ -24,7 +24,13 @@ export function sessionCardQuestion(
 ): SessionCardQuestion | null {
   if (!screen?.length) return null;
   const prompt = parseAgentPrompt(screen);
-  if (!prompt.options.length) return null;
+  // A numbered list in the session's answer is not a menu: one has the
+  // agent's cursor on a choice, or waits on Enter to confirm.
+  if (
+    !prompt.options.length ||
+    !(prompt.confirm || prompt.options.some((option) => option.cursor))
+  )
+    return null;
   const several = screen.some((row) => TAB_LINE.test(row));
   const lines = prompt.lines.filter(
     (row) =>

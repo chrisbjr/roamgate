@@ -68,10 +68,19 @@ const DIAGRAM_KIND =
 
 const CARD_BLOCK = /```session-card[^\n]*\n([\s\S]*?)\n[ \t]*```/g;
 
+/** C0 and C1 controls, zero-width and bidirectional format characters. */
+const UNSAFE_CHARACTERS =
+  /[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
+
 /** One line of bounded text: runs of whitespace fold, the excess is cut. */
 export function line(value: unknown, limit: number): string | undefined {
   if (typeof value !== "string") return;
-  const text = value.replace(/\s+/g, " ").trim();
+  // Control and invisible format characters never reach the page or, by a
+  // suggested reply, a terminal: an escape there is a key press.
+  const text = value
+    .replace(UNSAFE_CHARACTERS, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   if (!text) return;
   return text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text;
 }
@@ -192,29 +201,72 @@ export function screenLines(text: string): string[] {
 export type TranscriptCard = Pick<
   SessionCardEntry,
   "card" | "written_at" | "excerpt"
->;
+> & {
+  /** The title Claude Code gave the session, as its terminal shows it. */
+  session_title?: string;
+};
+
+/** A card that no longer waits on the user: its request and replies go. */
+function settledCard(card: SessionCard): SessionCard {
+  const settled: SessionCard = { ...card, needs: "nothing" };
+  delete settled.waiting_on;
+  delete settled.replies;
+  return settled;
+}
+
+/** Whether a record is something the user sent in the main conversation. */
+function isUserPrompt(record: Record<string, unknown>): boolean {
+  if (
+    record.type !== "user" ||
+    record.isSidechain === true ||
+    record.isMeta === true ||
+    !isRecord(record.message)
+  )
+    return false;
+  // A tool's result is a user record too; textFromContent leaves it out.
+  return textFromContent(record.message.content).trim() !== "";
+}
+
+function sessionTitle(records: Record<string, unknown>[]): string | undefined {
+  for (let index = records.length - 1; index >= 0; index--) {
+    const record = records[index];
+    if (record.type === "custom-title" || record.type === "ai-title") {
+      const title = line(record.customTitle ?? record.aiTitle, 200);
+      if (title) return title;
+    }
+  }
+}
 
 /**
  * The newest card in a Claude transcript's records (main conversation
- * only), and the start of its last answer.
+ * only), the start of its last answer, and the session's title. A card
+ * the user has answered since no longer waits on them: what it asked for
+ * and the replies it suggested are left out.
  */
 export function sessionCardFromRecords(
   records: Record<string, unknown>[],
 ): TranscriptCard {
   const found: TranscriptCard = {};
+  let answered = false;
   for (let index = records.length - 1; index >= 0; index--) {
     const record = records[index];
+    if (isUserPrompt(record)) {
+      answered = true;
+      continue;
+    }
     const text = assistantText(record);
     if (!text) continue;
     if (found.excerpt === undefined) found.excerpt = answerExcerpt(text) ?? "";
     const card = parseSessionCard(text);
     if (!card) continue;
-    found.card = card;
+    found.card = answered ? settledCard(card) : card;
     if (typeof record.timestamp === "string")
       found.written_at = record.timestamp;
     break;
   }
   if (!found.excerpt) delete found.excerpt;
+  const title = sessionTitle(records);
+  if (title) found.session_title = title;
   return found;
 }
 
@@ -261,31 +313,56 @@ export function createSessionCardReader(
       mtimeMs: number;
       size: number | undefined;
       value: TranscriptCard;
+      /** The tail read did not reach the transcript's start. */
+      cut: boolean;
       /** The deeper look found no card: a new one can only be in the tail. */
       deepLooked?: boolean;
     }
   >();
-  return async function read(file: SessionCardFile): Promise<TranscriptCard> {
+  /**
+   * `shallow` reads the tail only: enough to tell which session a
+   * transcript belongs to, without the deeper look for a card.
+   */
+  return async function read(
+    file: SessionCardFile,
+    options: { shallow?: boolean } = {},
+  ): Promise<TranscriptCard> {
     const cached = known.get(file.path);
-    if (cached && cached.mtimeMs === file.mtimeMs && cached.size === file.size)
-      return cached.value;
-    let tail = await readTail(file.path, TAIL_BYTES);
-    let value = sessionCardFromRecords(tailRecords(tail.text, tail.cut));
+    const fresh =
+      !!cached && cached.mtimeMs === file.mtimeMs && cached.size === file.size;
+    let value: TranscriptCard;
+    let cut: boolean;
+    if (fresh) ({ value, cut } = cached);
+    else {
+      const tail = await readTail(file.path, TAIL_BYTES);
+      value = sessionCardFromRecords(tailRecords(tail.text, tail.cut));
+      cut = tail.cut;
+    }
     // A session with no card in its tail gets one deeper look, once: a card
     // written after it lands in the tail, and one shown before is kept below.
     let deepLooked = cached?.deepLooked;
-    if (!value.card && tail.cut && !cached?.value.card && !deepLooked) {
-      tail = await readTail(file.path, DEEP_TAIL_BYTES);
+    const deepen =
+      !options.shallow &&
+      !value.card &&
+      cut &&
+      !deepLooked &&
+      !cached?.value.card;
+    if (fresh && !deepen) return value;
+    if (deepen) {
+      const tail = await readTail(file.path, DEEP_TAIL_BYTES);
+      const deep = sessionCardFromRecords(tailRecords(tail.text, tail.cut));
       value = {
-        ...sessionCardFromRecords(tailRecords(tail.text, tail.cut)),
+        ...deep,
         ...(value.excerpt ? { excerpt: value.excerpt } : {}),
+        ...(value.session_title ? { session_title: value.session_title } : {}),
       };
       deepLooked = !value.card;
     }
     if (!value.card && cached?.value.card)
       value = {
         ...value,
-        card: cached.value.card,
+        // A megabyte of later output without a card: what it asked is past.
+        card: settledCard(cached.value.card),
         ...(cached.value.written_at
           ? { written_at: cached.value.written_at }
           : {}),
@@ -295,6 +372,7 @@ export function createSessionCardReader(
       mtimeMs: file.mtimeMs,
       size: file.size,
       value,
+      cut,
       ...(deepLooked ? { deepLooked } : {}),
     });
     return value;

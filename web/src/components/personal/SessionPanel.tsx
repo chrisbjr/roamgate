@@ -71,12 +71,11 @@ function SessionCardAnswers({
     } catch {
       setNote("The answer could not be sent.");
     } finally {
+      // The choices stay off until the session's next screen is on the
+      // card: a second tap must not answer a prompt the user has not seen.
+      await new Promise((resolve) => window.setTimeout(resolve, 500));
+      await refreshSessionCard(client, pane.pane_id).catch(() => {});
       setBusy(false);
-      // The session's next screen, once it has drawn it.
-      window.setTimeout(
-        () => void refreshSessionCard(client, pane.pane_id).catch(() => {}),
-        400,
-      );
     }
   };
   return (
@@ -143,16 +142,18 @@ function SessionCardReply({
   const [text, setText] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const [warned, setWarned] = useState(false);
+  const [sending, setSending] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const warning = agentPromptWarning(pane.agent, pane.agent_status);
   const send = async (event: FormEvent) => {
     event.preventDefault();
     const message = text.trim();
-    if (!message) return;
+    if (!message || sending) return;
     if (warning && !warned) {
       setWarned(true);
       return;
     }
+    setSending(true);
     try {
       await sendTerminalComposerText(
         client,
@@ -166,6 +167,7 @@ function SessionCardReply({
       setNote("The reply could not be sent.");
     } finally {
       setWarned(false);
+      setSending(false);
     }
   };
   return (
@@ -181,7 +183,11 @@ function SessionCardReply({
           setWarned(false);
         }}
       />
-      <button type="submit" className="secondary-btn" disabled={!text.trim()}>
+      <button
+        type="submit"
+        className="secondary-btn"
+        disabled={!text.trim() || sending}
+      >
         {warned ? "Send anyway" : "Send"}
       </button>
       {suggestions.length ? (

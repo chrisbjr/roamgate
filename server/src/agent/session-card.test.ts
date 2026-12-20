@@ -218,3 +218,97 @@ test("the deeper look is not repeated for a session that has no card", async () 
   expect(reads.filter((bytes) => bytes > 2_000_000)).toHaveLength(1);
   expect(reads).toHaveLength(4);
 });
+
+test("control and invisible characters never survive in card text", () => {
+  const card = sessionCardFromJson({
+    purpose: "Ship\u0007 it\u200b now",
+    replies: ["Looks good\u001b[201~\u0003rm -rf ~\r", "\u202eevil"],
+  });
+  expect(card?.purpose).toBe("Ship it now");
+  expect(card?.replies).toEqual(["Looks good [201~ rm -rf ~", "evil"]);
+});
+
+test("a card the user has answered since no longer waits on them", () => {
+  const asking = block({
+    purpose: "Deploy the site",
+    needs: "you",
+    waiting_on: "Deploy now?",
+    replies: ["Yes, deploy"],
+    next: "Deploy",
+  });
+  const user = (content: unknown, extra = {}) => ({
+    type: "user",
+    message: { content },
+    ...extra,
+  });
+  const settled = {
+    purpose: "Deploy the site",
+    needs: "nothing",
+    next: "Deploy",
+  } as const;
+  expect(
+    sessionCardFromRecords([
+      assistant(`Ready.\n${asking}`),
+      user("Yes, deploy"),
+      assistant("Deploying."),
+    ]).card,
+  ).toEqual(settled);
+  expect(
+    sessionCardFromRecords([
+      assistant(`Ready.\n${asking}`),
+      user([{ type: "text", text: "go" }]),
+    ]).card,
+  ).toEqual(settled);
+  // A tool's result, a note Claude Code wrote, and a subagent's turn are
+  // not the user answering.
+  expect(
+    sessionCardFromRecords([
+      assistant(`Ready.\n${asking}`),
+      user([{ type: "tool_result", tool_use_id: "t", content: "ok" }]),
+      user("reminder", { isMeta: true }),
+      user("task", { isSidechain: true }),
+    ]).card?.needs,
+  ).toBe("you");
+});
+
+test("a transcript gives its session's newest title", () => {
+  expect(
+    sessionCardFromRecords([
+      { type: "ai-title", aiTitle: "First title" },
+      assistant("Hello."),
+      { type: "ai-title", aiTitle: " Second\ntitle " },
+    ]).session_title,
+  ).toBe("Second title");
+  expect(
+    sessionCardFromRecords([assistant("Hello.")]).session_title,
+  ).toBeUndefined();
+});
+
+test("a shallow read never takes the deeper look; a full one after it does", async () => {
+  const reads: number[] = [];
+  const read = createSessionCardReader(async (_path, bytes) => {
+    reads.push(bytes);
+    return bytes > 2_000_000
+      ? {
+          text: `cut\n${JSON.stringify(assistant(`Deep.\n${block({ purpose: "Deep" })}`))}`,
+          cut: true,
+        }
+      : {
+          text: `cut\n${JSON.stringify({ type: "ai-title", aiTitle: "Mine" })}`,
+          cut: true,
+        };
+  });
+  const file = { path: "/s.jsonl", mtimeMs: 1, size: 1 };
+  expect(await read(file, { shallow: true })).toEqual({
+    session_title: "Mine",
+  });
+  await read(file, { shallow: true });
+  expect(reads).toHaveLength(1);
+  expect(await read(file)).toEqual({
+    card: { purpose: "Deep", needs: "nothing" },
+    excerpt: "Deep.",
+    session_title: "Mine",
+  });
+  await read(file);
+  expect(reads).toHaveLength(2);
+});

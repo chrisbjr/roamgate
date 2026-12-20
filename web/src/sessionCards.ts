@@ -3,7 +3,10 @@ import type { SessionCardEntry } from "../../server/src/agent/session-card";
 import { roamgateLocalStorage, subscribeLocalStorage } from "./browserStorage";
 import { shallowEqual, useStoreSelector } from "./store";
 import type { Pane } from "./types";
-import { useConnectionClient } from "./useConnectionClient";
+import {
+  connectionClientScopeKey,
+  useConnectionClient,
+} from "./useConnectionClient";
 
 // Personal build (`chris` branch): the session panel's data. A card is
 // what a session wrote about itself (server/src/agent/session-card.ts).
@@ -129,10 +132,17 @@ export function useAgentPanes(): Pane[] {
 
 type CardClient = ReturnType<typeof useConnectionClient>;
 const EMPTY: ReadonlyMap<string, SessionCardEntry> = new Map();
-let cards: {
-  client: CardClient | null;
-  entries: ReadonlyMap<string, SessionCardEntry>;
-} = { client: null, entries: EMPTY };
+
+// Every hook call gets its own client object for the same connection, so
+// the cards are kept by the connection the client stands for.
+const connectionKey = (client: CardClient) => connectionClientScopeKey(client);
+
+let cards: { key: string; entries: ReadonlyMap<string, SessionCardEntry> } = {
+  key: "",
+  entries: EMPTY,
+};
+/** The connection whose cards are on screen; another's answer is dropped. */
+let shownKey = "";
 const cardListeners = new Set<() => void>();
 const subscribeCards = (listener: () => void) => {
   cardListeners.add(listener);
@@ -140,11 +150,9 @@ const subscribeCards = (listener: () => void) => {
     cardListeners.delete(listener);
   };
 };
-function setCards(
-  client: CardClient,
-  entries: ReadonlyMap<string, SessionCardEntry>,
-) {
-  cards = { client, entries };
+function setCards(key: string, entries: ReadonlyMap<string, SessionCardEntry>) {
+  if (key !== shownKey) return;
+  cards = { key, entries };
   for (const listener of cardListeners) listener();
 }
 
@@ -160,28 +168,32 @@ export async function fetchSessionCards(
   return Array.isArray(result?.cards) ? result.cards : [];
 }
 
-let loading: { client: CardClient; again: boolean } | null = null;
+const loading = new Map<string, { again: boolean }>();
 
 /**
- * Reads every card. A change that arrives while a read runs is read after
- * it, once, so answers never land out of order.
+ * Reads every card of a connection. A change that arrives while a read
+ * runs is read after it, once, so answers never land out of order.
  */
 async function loadSessionCards(client: CardClient) {
-  if (loading?.client === client) {
-    loading.again = true;
+  const key = connectionKey(client);
+  shownKey = key;
+  const running = loading.get(key);
+  if (running) {
+    running.again = true;
     return;
   }
-  const run = (loading = { client, again: false });
+  const run = { again: false };
+  loading.set(key, run);
   try {
     do {
       run.again = false;
       const list = await fetchSessionCards(client);
-      setCards(client, new Map(list.map((entry) => [entry.pane_id, entry])));
+      setCards(key, new Map(list.map((entry) => [entry.pane_id, entry])));
     } while (run.again);
   } catch {
     // The cards shown stay until the next change reads them again.
   } finally {
-    if (loading === run) loading = null;
+    loading.delete(key);
   }
 }
 
@@ -193,12 +205,13 @@ export async function refreshSessionCard(
   client: CardClient,
   paneId: string,
 ): Promise<SessionCardEntry | undefined> {
+  const key = connectionKey(client);
   const [entry] = await fetchSessionCards(client, paneId);
-  if (cards.client === client) {
+  if (cards.key === key) {
     const entries = new Map(cards.entries);
     if (entry) entries.set(paneId, entry);
     else entries.delete(paneId);
-    setCards(client, entries);
+    setCards(key, entries);
   }
   return entry;
 }
@@ -218,7 +231,7 @@ export function useSessionCards(
   }, [client, fingerprint]);
   const current = useSyncExternalStore(subscribeCards, () => cards);
   // Another connection's cards never show under this one's panes.
-  return current.client === client ? current.entries : EMPTY;
+  return current.key === connectionKey(client) ? current.entries : EMPTY;
 }
 
 // ----- whether the panel is open, and its view; kept for this browser -----

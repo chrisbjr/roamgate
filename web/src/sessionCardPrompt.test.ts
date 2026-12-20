@@ -82,3 +82,15 @@ test("the signature changes when the question or its cursor does", () => {
   expect(sessionCardQuestion(moved)?.signature).not.toBe(base);
   expect(sessionCardQuestion(NUMBERED)?.signature).not.toBe(base);
 });
+
+test("a numbered list in an answer is not a menu", () => {
+  expect(
+    sessionCardQuestion([
+      "● Which do you want?",
+      "  1. Rebase",
+      "  2. Merge",
+      "",
+      "❯ ",
+    ]),
+  ).toBeNull();
+});
