@@ -286,8 +286,10 @@ html[data-session-panel="open"] .action-rail-switch {
   padding-top: 8px;
 }
 
-.session-card:not(.is-large) .session-card-diagram .mermaid-diagram {
-  max-height: 180px;
+/* In the list a diagram gets a short window that scrolls; its own
+   controls zoom it or open it full size. */
+.session-card:not(.is-large) .session-card-diagram {
+  --visual-preview-height: 170px;
 }
 
 /* A diagram that does not draw is left out; the rest of the card stands. */
