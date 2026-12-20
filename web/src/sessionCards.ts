@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import type { SessionCardEntry } from "../../server/src/agent/session-card";
 import { roamgateLocalStorage, subscribeLocalStorage } from "./browserStorage";
 import { shallowEqual, useStoreSelector } from "./store";
@@ -125,6 +125,84 @@ export function useAgentPanes(): Pane[] {
   return useStoreSelector((s) => agentPanes(s.panes), shallowEqual);
 }
 
+// ----- the cards: one copy for the rail's button and the panel -----
+
+type CardClient = ReturnType<typeof useConnectionClient>;
+const EMPTY: ReadonlyMap<string, SessionCardEntry> = new Map();
+let cards: {
+  client: CardClient | null;
+  entries: ReadonlyMap<string, SessionCardEntry>;
+} = { client: null, entries: EMPTY };
+const cardListeners = new Set<() => void>();
+const subscribeCards = (listener: () => void) => {
+  cardListeners.add(listener);
+  return () => {
+    cardListeners.delete(listener);
+  };
+};
+function setCards(
+  client: CardClient,
+  entries: ReadonlyMap<string, SessionCardEntry>,
+) {
+  cards = { client, entries };
+  for (const listener of cardListeners) listener();
+}
+
+/** Asks the bridge for every agent's card entry, or one pane's alone. */
+export async function fetchSessionCards(
+  client: CardClient,
+  paneId?: string,
+): Promise<SessionCardEntry[]> {
+  const result = (await client.call(
+    "agent_cards.get",
+    paneId ? { pane_id: paneId } : {},
+  )) as { cards?: SessionCardEntry[] } | null;
+  return Array.isArray(result?.cards) ? result.cards : [];
+}
+
+let loading: { client: CardClient; again: boolean } | null = null;
+
+/**
+ * Reads every card. A change that arrives while a read runs is read after
+ * it, once, so answers never land out of order.
+ */
+async function loadSessionCards(client: CardClient) {
+  if (loading?.client === client) {
+    loading.again = true;
+    return;
+  }
+  const run = (loading = { client, again: false });
+  try {
+    do {
+      run.again = false;
+      const list = await fetchSessionCards(client);
+      setCards(client, new Map(list.map((entry) => [entry.pane_id, entry])));
+    } while (run.again);
+  } catch {
+    // The cards shown stay until the next change reads them again.
+  } finally {
+    if (loading === run) loading = null;
+  }
+}
+
+/**
+ * Reads one pane's entry again and returns it: a waiting session's screen
+ * changes with no change of state (a key moved its menu).
+ */
+export async function refreshSessionCard(
+  client: CardClient,
+  paneId: string,
+): Promise<SessionCardEntry | undefined> {
+  const [entry] = await fetchSessionCards(client, paneId);
+  if (cards.client === client) {
+    const entries = new Map(cards.entries);
+    if (entry) entries.set(paneId, entry);
+    else entries.delete(paneId);
+    setCards(client, entries);
+  }
+  return entry;
+}
+
 /**
  * Every agent pane's card entry, read again whenever a session's state or
  * transcript changes; the store refreshes those on Herdr's events and its
@@ -134,76 +212,13 @@ export function useSessionCards(
   panes: readonly Pane[],
 ): ReadonlyMap<string, SessionCardEntry> {
   const client = useConnectionClient();
-  const turn = useSyncExternalStore(subscribeRefresh, () => refreshes);
-  const fingerprint = panes.length
-    ? `${turn}#${sessionCardsFingerprint(panes)}`
-    : "";
-  const [cards, setCards] = useState<{
-    client: unknown;
-    entries: ReadonlyMap<string, SessionCardEntry>;
-  }>({ client, entries: new Map() });
+  const fingerprint = sessionCardsFingerprint(panes);
   useEffect(() => {
-    if (!fingerprint) return;
-    let live = true;
-    void readCards(client, fingerprint).then(
-      (result) => {
-        if (!live) return;
-        const list = (result as { cards?: SessionCardEntry[] } | null)?.cards;
-        if (!Array.isArray(list)) return;
-        setCards({
-          client,
-          entries: new Map(list.map((entry) => [entry.pane_id, entry])),
-        });
-      },
-      () => {
-        // The cards shown stay until the next change reads them again.
-      },
-    );
-    return () => {
-      live = false;
-    };
+    if (fingerprint) void loadSessionCards(client);
   }, [client, fingerprint]);
+  const current = useSyncExternalStore(subscribeCards, () => cards);
   // Another connection's cards never show under this one's panes.
-  return cards.client === client ? cards.entries : EMPTY;
-}
-
-const EMPTY: ReadonlyMap<string, SessionCardEntry> = new Map();
-
-// A waiting session's screen changes with no change of state (a key moved
-// its menu), so the panel asks for the cards again itself.
-let refreshes = 0;
-const refreshListeners = new Set<() => void>();
-function subscribeRefresh(listener: () => void) {
-  refreshListeners.add(listener);
-  return () => {
-    refreshListeners.delete(listener);
-  };
-}
-
-/** Reads every card again now. */
-export function refreshSessionCards() {
-  refreshes++;
-  for (const listener of refreshListeners) listener();
-}
-
-// The rail's button and the panel ask for the same cards at the same
-// moment: one request serves both.
-let shared: {
-  client: unknown;
-  fingerprint: string;
-  reply: Promise<unknown>;
-} | null = null;
-function readCards(
-  client: ReturnType<typeof useConnectionClient>,
-  fingerprint: string,
-) {
-  if (shared?.client !== client || shared.fingerprint !== fingerprint)
-    shared = {
-      client,
-      fingerprint,
-      reply: client.call("agent_cards.get", {}),
-    };
-  return shared.reply;
+  return current.client === client ? current.entries : EMPTY;
 }
 
 // ----- whether the panel is open, and its view; kept for this browser -----
@@ -211,6 +226,7 @@ function readCards(
 export type SessionPanelView = "this" | "all";
 const OPEN_KEY = "personal.sessionPanel";
 const VIEW_KEY = "personal.sessionPanel.view";
+const WIDTH_KEY = "personal.sessionPanel.width";
 const listeners = new Set<() => void>();
 
 const readOpen = () => roamgateLocalStorage.getItem(OPEN_KEY) === "open";
@@ -234,13 +250,13 @@ function subscribe(listener: () => void) {
   };
 }
 
-function write(key: string, value: string) {
-  roamgateLocalStorage.setItem(key, value);
+function write(key: string, value: string | null) {
+  if (value === null) roamgateLocalStorage.removeItem(key);
+  else roamgateLocalStorage.setItem(key, value);
   for (const listener of listeners) listener();
 }
 
-const WIDTH_KEY = "personal.sessionPanel.width";
-export const SESSION_PANEL_MIN_WIDTH = 280;
+const SESSION_PANEL_MIN_WIDTH = 280;
 
 /**
  * A panel width that fits: never under the least that holds a card, never
@@ -260,11 +276,8 @@ const readWidth = (): number | null => {
 };
 
 export const sessionPanel = {
-  setWidth: (width: number | null) => {
-    if (width === null) roamgateLocalStorage.removeItem(WIDTH_KEY);
-    else roamgateLocalStorage.setItem(WIDTH_KEY, String(Math.round(width)));
-    for (const listener of listeners) listener();
-  },
+  setWidth: (width: number | null) =>
+    write(WIDTH_KEY, width === null ? null : String(Math.round(width))),
   setOpen: (open: boolean) => write(OPEN_KEY, open ? "open" : "closed"),
   toggle: () => write(OPEN_KEY, readOpen() ? "closed" : "open"),
   setView: (view: SessionPanelView) => write(VIEW_KEY, view),

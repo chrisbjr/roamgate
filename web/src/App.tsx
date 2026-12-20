@@ -4299,13 +4299,9 @@ export default function App() {
           </div>
         </div>
       </ActionRail>
-      {sessionPanelOpen ? (
+      {sessionPanelOpen && (mobile || !zenMode) ? (
         <Suspense fallback={null}>
-          <SessionPanel
-            mobile={mobile}
-            zen={zenMode}
-            activePaneId={activePaneId ?? null}
-          />
+          <SessionPanel mobile={mobile} activePaneId={activePaneId ?? null} />
         </Suspense>
       ) : null}
 

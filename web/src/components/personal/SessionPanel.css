@@ -20,7 +20,8 @@ html[data-session-panel="open"] .action-rail-switch {
   top: 0;
   right: var(--rail-w);
   z-index: 118;
-  width: var(--session-panel-w);
+  /* A window made narrower keeps some of the panes in view. */
+  width: min(var(--session-panel-w), calc(100vw - var(--rail-w) - 200px));
   height: 100%;
   display: flex;
   flex-direction: column;

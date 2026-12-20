@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAgentSessionResolverContext } from "./session-resolver";
 import {
+  cachedTranscriptFinder,
   claudeProjectDirectory,
   createSessionCardLister,
   newestClaudeTranscript,
@@ -126,4 +127,31 @@ test("a directory's transcripts are in Claude Code's folder for it", async () =>
   const found = await newestClaudeTranscript("/home/me/app", root);
   expect(found?.path).toBe(join(directory, "new.jsonl"));
   expect(found?.size).toBe(6);
+});
+
+test("one pane's entry can be asked for alone", async () => {
+  const { list } = lister([agent("a"), agent("b"), agent("c")]);
+  expect((await list({ pane_id: "b" })).cards).toEqual([
+    { pane_id: "b", title: "Title of b" },
+  ]);
+  expect((await list({ pane_id: "gone" })).cards).toEqual([]);
+});
+
+test("a folder is listed again only after a few seconds", async () => {
+  let now = 0;
+  const asked: string[] = [];
+  const find = cachedTranscriptFinder(
+    async (cwd) => {
+      asked.push(cwd);
+      return { path: `${cwd}/${asked.length}.jsonl`, mtimeMs: 1 };
+    },
+    () => now,
+  );
+  expect((await find("/a"))?.path).toBe("/a/1.jsonl");
+  now = 4_000;
+  expect((await find("/a"))?.path).toBe("/a/1.jsonl");
+  expect((await find("/b"))?.path).toBe("/b/2.jsonl");
+  now = 6_000;
+  expect((await find("/a"))?.path).toBe("/a/3.jsonl");
+  expect(asked).toEqual(["/a", "/b", "/a"]);
 });

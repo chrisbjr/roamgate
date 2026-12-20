@@ -79,7 +79,7 @@ export function parseAgentPrompt(
   return { ...prompt, lines: prompt.lines.slice(tabLine + 1), tabs };
 }
 
-const TAB_LINE = /^\s*←.*→\s*$/;
+export const TAB_LINE = /^\s*←.*→\s*$/;
 const TAB = /([☐☒☑✔✓])\s?([^☐☒☑✔✓←→]*[^\s☐☒☑✔✓←→])/g;
 const RIGHT = "\x1b[C";
 const LEFT = "\x1b[D";

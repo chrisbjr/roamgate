@@ -1,4 +1,4 @@
-import { isRecord } from "./session-utils";
+import { isRecord, textFromContent } from "./session-utils";
 
 // Personal build (`chris` branch): the session panel's cards. A Claude
 // session ends a turn's final message with a fenced `session-card` block of
@@ -69,11 +69,21 @@ const DIAGRAM_KIND =
 const CARD_BLOCK = /```session-card[^\n]*\n([\s\S]*?)\n[ \t]*```/g;
 
 /** One line of bounded text: runs of whitespace fold, the excess is cut. */
-function line(value: unknown, limit: number): string | undefined {
+export function line(value: unknown, limit: number): string | undefined {
   if (typeof value !== "string") return;
   const text = value.replace(/\s+/g, " ").trim();
   if (!text) return;
   return text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text;
+}
+
+/** A list of bounded lines: the empty and the excess are left out. */
+function lines(value: unknown, limit: number, most: number): string[] {
+  return Array.isArray(value)
+    ? value
+        .map((item) => line(item, limit))
+        .filter((item): item is string => !!item)
+        .slice(0, most)
+    : [];
 }
 
 function steps(value: unknown): SessionCardSteps | undefined {
@@ -113,18 +123,8 @@ export function sessionCardFromJson(value: unknown): SessionCard | undefined {
   if (!purpose) return;
   const waitingOn = line(value.waiting_on, CARD_LIMITS.waiting_on);
   const next = line(value.next, CARD_LIMITS.next);
-  const done = Array.isArray(value.done)
-    ? value.done
-        .map((item) => line(item, CARD_LIMITS.done_item))
-        .filter((item): item is string => !!item)
-        .slice(0, CARD_LIMITS.done_items)
-    : [];
-  const replies = Array.isArray(value.replies)
-    ? value.replies
-        .map((item) => line(item, CARD_LIMITS.reply))
-        .filter((item): item is string => !!item)
-        .slice(0, CARD_LIMITS.replies)
-    : [];
+  const done = lines(value.done, CARD_LIMITS.done_item, CARD_LIMITS.done_items);
+  const replies = lines(value.replies, CARD_LIMITS.reply, CARD_LIMITS.replies);
   const progress = steps(value.steps);
   const drawing = diagram(value.diagram);
   const caption = drawing
@@ -173,16 +173,9 @@ export function answerExcerpt(text: string): string | undefined {
 
 function assistantText(record: Record<string, unknown>): string {
   if (record.type !== "assistant" || record.isSidechain === true) return "";
-  const message = record.message;
-  if (!isRecord(message) || !Array.isArray(message.content)) return "";
-  return message.content
-    .map((part: unknown) =>
-      isRecord(part) && part.type === "text" && typeof part.text === "string"
-        ? part.text
-        : "",
-    )
-    .filter(Boolean)
-    .join("\n");
+  return isRecord(record.message)
+    ? textFromContent(record.message.content)
+    : "";
 }
 
 const SCREEN_LINES = 80;
@@ -264,7 +257,13 @@ export function createSessionCardReader(
 ) {
   const known = new Map<
     string,
-    { mtimeMs: number; size: number | undefined; value: TranscriptCard }
+    {
+      mtimeMs: number;
+      size: number | undefined;
+      value: TranscriptCard;
+      /** The deeper look found no card: a new one can only be in the tail. */
+      deepLooked?: boolean;
+    }
   >();
   return async function read(file: SessionCardFile): Promise<TranscriptCard> {
     const cached = known.get(file.path);
@@ -272,14 +271,16 @@ export function createSessionCardReader(
       return cached.value;
     let tail = await readTail(file.path, TAIL_BYTES);
     let value = sessionCardFromRecords(tailRecords(tail.text, tail.cut));
-    // Never read deeper once a session has shown a card: the one kept below
-    // stands in. A session with none gets one deeper look per change.
-    if (!value.card && tail.cut && !cached?.value.card) {
+    // A session with no card in its tail gets one deeper look, once: a card
+    // written after it lands in the tail, and one shown before is kept below.
+    let deepLooked = cached?.deepLooked;
+    if (!value.card && tail.cut && !cached?.value.card && !deepLooked) {
       tail = await readTail(file.path, DEEP_TAIL_BYTES);
       value = {
         ...sessionCardFromRecords(tailRecords(tail.text, tail.cut)),
         ...(value.excerpt ? { excerpt: value.excerpt } : {}),
       };
+      deepLooked = !value.card;
     }
     if (!value.card && cached?.value.card)
       value = {
@@ -290,7 +291,12 @@ export function createSessionCardReader(
           : {}),
       };
     if (known.size > 500) known.clear();
-    known.set(file.path, { mtimeMs: file.mtimeMs, size: file.size, value });
+    known.set(file.path, {
+      mtimeMs: file.mtimeMs,
+      size: file.size,
+      value,
+      ...(deepLooked ? { deepLooked } : {}),
+    });
     return value;
   };
 }

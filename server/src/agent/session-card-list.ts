@@ -8,6 +8,7 @@ import {
 } from "./session-resolver";
 import {
   createSessionCardReader,
+  line,
   screenLines,
   type SessionCardEntry,
 } from "./session-card";
@@ -18,12 +19,8 @@ import { isRecord, normalizeAgentName } from "./session-utils";
 
 const TITLE_LIMIT = 120;
 
-function title(agent: Record<string, unknown>): string | undefined {
-  const raw = agent.terminal_title_stripped ?? agent.terminal_title;
-  if (typeof raw !== "string") return;
-  const text = raw.replace(/\s+/g, " ").trim().slice(0, TITLE_LIMIT);
-  return text || undefined;
-}
+const title = (agent: Record<string, unknown>) =>
+  line(agent.terminal_title_stripped ?? agent.terminal_title, TITLE_LIMIT);
 
 /** The folder Claude Code keeps a directory's transcripts in. */
 export function claudeProjectDirectory(cwd: string, root?: string): string {
@@ -60,6 +57,30 @@ export async function newestClaudeTranscript(
   return newest;
 }
 
+const TRANSCRIPT_LOOKUP_MS = 5_000;
+
+/**
+ * `find`, asked at most once every few seconds for a directory: listing a
+ * folder of some hundred transcripts on every call is wasted work.
+ */
+export function cachedTranscriptFinder(
+  find: (cwd: string) => Promise<SessionFile | null>,
+  now: () => number = Date.now,
+) {
+  const known = new Map<
+    string,
+    { at: number; file: Promise<SessionFile | null> }
+  >();
+  return (cwd: string) => {
+    const cached = known.get(cwd);
+    if (cached && now() - cached.at < TRANSCRIPT_LOOKUP_MS) return cached.file;
+    if (known.size > 200) known.clear();
+    const file = find(cwd);
+    known.set(cwd, { at: now(), file });
+    return file;
+  };
+}
+
 const paneCwd = (agent: Record<string, unknown>) =>
   typeof agent.foreground_cwd === "string" && agent.foreground_cwd
     ? agent.foreground_cwd
@@ -84,10 +105,72 @@ export function createSessionCardLister(
   files: AgentSessionFileAccess,
   context: AgentSessionResolverContext,
   readCard = createSessionCardReader(),
-  findTranscript: (cwd: string) => Promise<SessionFile | null> = (cwd) =>
+  findTranscript: (
+    cwd: string,
+  ) => Promise<SessionFile | null> = cachedTranscriptFinder((cwd) =>
     newestClaudeTranscript(cwd),
+  ),
 ) {
-  return async function list(): Promise<{ cards: SessionCardEntry[] }> {
+  /** The lines on a waiting session's screen, where its question is. */
+  async function readScreen(paneId: string): Promise<string[] | undefined> {
+    try {
+      const result = await herdrCall(
+        "pane.read",
+        {
+          pane_id: paneId,
+          source: "visible",
+          format: "text",
+          strip_ansi: true,
+        },
+        3_000,
+      );
+      const read = isRecord(result) ? result.read : null;
+      if (
+        isRecord(read) &&
+        read.pane_id === paneId &&
+        typeof read.text === "string"
+      )
+        return screenLines(read.text);
+    } catch {
+      // No screen: the card says the session waits, without choices.
+    }
+  }
+
+  /** A Claude pane's card, from the transcript Herdr or its folder names. */
+  async function readTranscriptCard(
+    agent: Record<string, unknown>,
+    paneId: string,
+    onlyClaudePaneOfItsFolder: boolean,
+  ) {
+    try {
+      const resolved = await resolveAgentSessionInfo(
+        { pane_id: paneId },
+        agent,
+        files,
+        context,
+      );
+      const cwd = paneCwd(agent);
+      const file =
+        resolved.file ??
+        (resolved.status === "missing_session" &&
+        cwd &&
+        onlyClaudePaneOfItsFolder
+          ? await findTranscript(cwd)
+          : null);
+      return file ? await readCard(file) : undefined;
+    } catch {
+      // Missing or unreadable: the title stands in.
+    }
+  }
+
+  /**
+   * Every agent's entry, or with `pane_id` that pane's alone: what the
+   * panel asks for while it watches one waiting session's screen.
+   */
+  return async function list(
+    params: Record<string, unknown> = {},
+  ): Promise<{ cards: SessionCardEntry[] }> {
+    const only = typeof params.pane_id === "string" ? params.pane_id : null;
     const result = await herdrCall("agent.list", {});
     const agents =
       isRecord(result) && Array.isArray(result.agents)
@@ -110,53 +193,24 @@ export function createSessionCardLister(
           const index = next++;
           const agent = agents[index];
           if (typeof agent.pane_id !== "string") continue;
+          if (only !== null && agent.pane_id !== only) continue;
           const entry: SessionCardEntry = { pane_id: agent.pane_id };
           const name = title(agent);
           if (name) entry.title = name;
           cards[index] = entry;
           if (agent.agent_status === "blocked") {
-            try {
-              const result = await herdrCall(
-                "pane.read",
-                {
-                  pane_id: agent.pane_id,
-                  source: "visible",
-                  format: "text",
-                  strip_ansi: true,
-                },
-                3_000,
-              );
-              const read = isRecord(result) ? result.read : null;
-              if (
-                isRecord(read) &&
-                read.pane_id === agent.pane_id &&
-                typeof read.text === "string"
-              )
-                entry.screen = screenLines(read.text);
-            } catch {
-              // No screen: the card says the session waits, without choices.
-            }
+            const screen = await readScreen(agent.pane_id);
+            if (screen) entry.screen = screen;
           }
           if (files.remote || !isClaude(agent)) continue;
-          try {
-            const resolved = await resolveAgentSessionInfo(
-              { pane_id: agent.pane_id },
+          Object.assign(
+            entry,
+            await readTranscriptCard(
               agent,
-              files,
-              context,
-            );
-            const cwd = paneCwd(agent);
-            const file =
-              resolved.file ??
-              (resolved.status === "missing_session" &&
-              cwd &&
-              claudePanesIn.get(cwd) === 1
-                ? await findTranscript(cwd)
-                : null);
-            if (file) Object.assign(entry, await readCard(file));
-          } catch {
-            // Missing or unreadable: the title stands in.
-          }
+              agent.pane_id,
+              claudePanesIn.get(paneCwd(agent)) === 1,
+            ),
+          );
         }
       }),
     );

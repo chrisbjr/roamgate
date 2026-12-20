@@ -18,13 +18,11 @@ import { useConnectionClient } from "../../useConnectionClient";
 import { agentPromptWarning } from "../agentSession";
 import {
   SESSION_CARD_STATE_LABEL,
-  type SessionCardEntry,
   type SessionCardRow,
   clampSessionPanelWidth,
-  refreshSessionCards,
+  refreshSessionCard,
   sessionCardAge,
   sessionPanel,
-  useSessionPanelOpen,
   useSessionPanelView,
   useSessionPanelWidth,
 } from "../../sessionCards";
@@ -32,10 +30,7 @@ import { store, useStoreSelector } from "../../store";
 import type { Pane } from "../../types";
 import { workspaceDisplayName } from "../../workspaceTreeBadges";
 import { MermaidDiagram } from "../MermaidDiagram";
-import {
-  type SessionRow as Row,
-  useSessionRows as useRows,
-} from "./sessionRows";
+import { type SessionRow, useSessionRows } from "./sessionRows";
 import "./SessionPanel.css";
 
 // Personal build (`chris` branch): the session panel. Each agent session
@@ -65,12 +60,7 @@ function SessionCardAnswers({
     setBusy(true);
     setNote(null);
     try {
-      const result = (await client.call("agent_cards.get", {})) as {
-        cards?: SessionCardEntry[];
-      } | null;
-      const entry = result?.cards?.find(
-        (candidate) => candidate.pane_id === pane.pane_id,
-      );
+      const entry = await refreshSessionCard(client, pane.pane_id);
       if (
         sessionCardQuestion(entry?.screen)?.signature !== question.signature
       ) {
@@ -83,7 +73,10 @@ function SessionCardAnswers({
     } finally {
       setBusy(false);
       // The session's next screen, once it has drawn it.
-      window.setTimeout(refreshSessionCards, 400);
+      window.setTimeout(
+        () => void refreshSessionCard(client, pane.pane_id).catch(() => {}),
+        400,
+      );
     }
   };
   return (
@@ -115,7 +108,7 @@ function SessionCardAnswers({
           {question.submit ? (
             <button
               type="button"
-              className="secondary-btn session-card-submit"
+              className="secondary-btn"
               disabled={busy}
               onClick={() => void answer(question.submit!)}
             >
@@ -212,32 +205,25 @@ function SessionCardReply({
           ))}
         </div>
       ) : null}
-      {warned && warning ? (
+      {note || (warned && warning) ? (
         <p className="session-card-note" role="status">
-          {warning}
-        </p>
-      ) : null}
-      {note ? (
-        <p className="session-card-note" role="status">
-          {note}
+          {note || warning}
         </p>
       ) : null}
     </form>
   );
 }
 
-function useNow(active: boolean): number {
+function useNow(): number {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    if (!active) return;
-    setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
-  }, [active]);
+  }, []);
   return now;
 }
 
-export function SessionCardView({
+function SessionCardView({
   row,
   place,
   now,
@@ -348,24 +334,21 @@ export function SessionCardView({
 
 export function SessionPanel({
   mobile,
-  zen,
   activePaneId,
 }: {
   mobile: boolean;
-  zen: boolean;
   /** The pane in front of the user. */
   activePaneId: string | null;
 }) {
-  const open = useSessionPanelOpen() && !(zen && !mobile);
   const view = useSessionPanelView();
   const width = useSessionPanelWidth();
-  const rows = useRows();
+  const rows = useSessionRows();
   const workspaces = useStoreSelector((s) => s.workspaces);
-  const now = useNow(open);
+  const now = useNow();
 
   // SessionPanel.css sizes the panel and moves the rail's switch clear of it.
   useLayoutEffect(() => {
-    if (!open || mobile) return;
+    if (mobile) return;
     const root = document.documentElement;
     root.dataset.sessionPanel = "open";
     // A dragged width replaces the stylesheet's own.
@@ -378,7 +361,7 @@ export function SessionPanel({
       delete root.dataset.sessionPanel;
       root.style.removeProperty("--session-panel-w");
     };
-  }, [open, mobile, width]);
+  }, [mobile, width]);
 
   // The left edge drags the panel wider or narrower; the arrow keys do the
   // same, and a double click gives the width back to the stylesheet.
@@ -413,15 +396,22 @@ export function SessionPanel({
     );
   };
 
-  // A waiting session's menu moves without any change of state.
-  const watching = open && rows.some((row) => row.entry?.screen);
+  // A waiting session's menu moves without any change of state: its entry
+  // is read again every two seconds while the page is in view.
+  const client = useConnectionClient();
+  const watched = rows
+    .filter((row) => row.entry?.screen)
+    .map((row) => row.pane.pane_id)
+    .join("|");
   useEffect(() => {
-    if (!watching) return;
-    const timer = window.setInterval(refreshSessionCards, 2_000);
+    if (!watched) return;
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      for (const paneId of watched.split("|"))
+        void refreshSessionCard(client, paneId).catch(() => {});
+    }, 2_000);
     return () => window.clearInterval(timer);
-  }, [watching]);
-
-  if (!open) return null;
+  }, [client, watched]);
 
   const place = (pane: Pane) => {
     const workspace = workspaces.find(
@@ -433,7 +423,7 @@ export function SessionPanel({
     void store.focusPane(pane.pane_id);
     if (mobile) sessionPanel.setOpen(false);
   };
-  const controls = (row: Row) => (
+  const controls = (row: SessionRow) => (
     <>
       {row.question ? (
         <SessionCardAnswers

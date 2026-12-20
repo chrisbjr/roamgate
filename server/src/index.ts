@@ -1280,7 +1280,7 @@ async function handleRpc(ws: ServerWebSocket<unknown>, raw: string) {
   }
   if (method === "agent_cards.get") {
     try {
-      sendReply({ id, result: await readAgentCards() }, method);
+      sendReply({ id, result: await readAgentCards(params ?? {}) }, method);
     } catch (e) {
       sendError(`${method}-error`, e);
     }

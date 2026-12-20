@@ -204,3 +204,17 @@ test("suggested replies are bounded lines, the recommended one first", () => {
   expect(replies("Yes")).toBeUndefined();
   expect(replies([])).toBeUndefined();
 });
+
+test("the deeper look is not repeated for a session that has no card", async () => {
+  const reads: number[] = [];
+  const read = createSessionCardReader(async (_path, bytes) => {
+    reads.push(bytes);
+    return { text: `cut\n${JSON.stringify(assistant("No card."))}`, cut: true };
+  });
+  const file = { path: "/none.jsonl", mtimeMs: 1, size: 1 };
+  await read(file);
+  await read({ ...file, mtimeMs: 2, size: 2 });
+  await read({ ...file, mtimeMs: 3, size: 3 });
+  expect(reads.filter((bytes) => bytes > 2_000_000)).toHaveLength(1);
+  expect(reads).toHaveLength(4);
+});

@@ -1,4 +1,4 @@
-import { type AgentPrompt, parseAgentPrompt } from "./agentPrompt";
+import { type AgentPrompt, parseAgentPrompt, TAB_LINE } from "./agentPrompt";
 
 // Personal build (`chris` branch): the question a waiting session shows,
 // read from the plain text of its screen for the session panel's card.
@@ -18,8 +18,6 @@ export type SessionCardQuestion = {
   /** Equal for two readings of the same question in the same state. */
   signature: string;
 };
-
-const TAB_LINE = /^\s*←.*→\s*$/;
 
 export function sessionCardQuestion(
   screen: readonly string[] | undefined,
