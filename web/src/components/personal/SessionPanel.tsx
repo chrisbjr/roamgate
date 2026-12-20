@@ -1,0 +1,460 @@
+import { ArrowUpRight, X } from "lucide-react";
+import {
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useState,
+} from "react";
+import {
+  type SessionCardQuestion,
+  sessionCardQuestion,
+} from "../../sessionCardPrompt";
+import { sendTerminalComposerText } from "../../terminalComposerSend";
+import { useConnectionClient } from "../../useConnectionClient";
+import { agentPromptWarning } from "../agentSession";
+import {
+  SESSION_CARD_STATE_LABEL,
+  type SessionCardEntry,
+  type SessionCardRow,
+  refreshSessionCards,
+  sessionCardAge,
+  sessionPanel,
+  useSessionPanelOpen,
+  useSessionPanelView,
+} from "../../sessionCards";
+import { store, useStoreSelector } from "../../store";
+import type { Pane } from "../../types";
+import { workspaceDisplayName } from "../../workspaceTreeBadges";
+import { MermaidDiagram } from "../MermaidDiagram";
+import {
+  type SessionRow as Row,
+  useSessionRows as useRows,
+} from "./sessionRows";
+import "./SessionPanel.css";
+
+// Personal build (`chris` branch): the session panel. Each agent session
+// shows as a card it wrote about itself: what it is for, where it stands,
+// and what it needs. "This session" follows the pane in front of the user;
+// "All sessions" lists every agent, the ones that need the user first.
+
+/**
+ * The question a waiting session shows, answered by a tap. The keys go
+ * only when the session still shows the question the card does: its screen
+ * is read again first, and a changed one is shown and nothing sent.
+ */
+function SessionCardAnswers({
+  pane,
+  question,
+  onOpen,
+}: {
+  pane: Pane;
+  question: SessionCardQuestion;
+  onOpen: () => void;
+}) {
+  const client = useConnectionClient();
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const answer = async (input: string) => {
+    if (busy) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      const result = (await client.call("agent_cards.get", {})) as {
+        cards?: SessionCardEntry[];
+      } | null;
+      const entry = result?.cards?.find(
+        (candidate) => candidate.pane_id === pane.pane_id,
+      );
+      if (
+        sessionCardQuestion(entry?.screen)?.signature !== question.signature
+      ) {
+        setNote("The question changed. Nothing was sent; look again.");
+        return;
+      }
+      await store.sendText(pane.pane_id, input);
+    } catch {
+      setNote("The answer could not be sent.");
+    } finally {
+      setBusy(false);
+      // The session's next screen, once it has drawn it.
+      window.setTimeout(refreshSessionCards, 400);
+    }
+  };
+  return (
+    <div className="session-card-question" role="group" aria-label="Question">
+      {question.lines.length ? <pre>{question.lines.join("\n")}</pre> : null}
+      {question.several ? (
+        <button type="button" className="secondary-btn" onClick={onOpen}>
+          Open session to answer
+        </button>
+      ) : (
+        <div className="session-card-options">
+          {question.options.map((option) => (
+            <button
+              key={`${option.key}:${option.label}`}
+              type="button"
+              className="secondary-btn"
+              disabled={busy}
+              onClick={() => void answer(option.input)}
+            >
+              {option.checked === undefined
+                ? null
+                : option.checked
+                  ? "☑ "
+                  : "☐ "}
+              {option.label}
+              {option.detail ? <small>{option.detail}</small> : null}
+            </button>
+          ))}
+          {question.submit ? (
+            <button
+              type="button"
+              className="secondary-btn session-card-submit"
+              disabled={busy}
+              onClick={() => void answer(question.submit!)}
+            >
+              Submit these answers
+            </button>
+          ) : null}
+        </div>
+      )}
+      {note ? (
+        <p className="session-card-note" role="status">
+          {note}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A one-line reply typed into the session, as the chat's message box sends
+ * it. An agent that is not waiting at its prompt gets the same warning and
+ * second step as there.
+ */
+function SessionCardReply({ pane }: { pane: Pane }) {
+  const client = useConnectionClient();
+  const [text, setText] = useState("");
+  const [warned, setWarned] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const warning = agentPromptWarning(pane.agent, pane.agent_status);
+  const send = async (event: FormEvent) => {
+    event.preventDefault();
+    const message = text.trim();
+    if (!message) return;
+    if (warning && !warned) {
+      setWarned(true);
+      return;
+    }
+    try {
+      await sendTerminalComposerText(
+        client,
+        { paneId: pane.pane_id, agent: pane.agent },
+        message,
+        true,
+      );
+      setText("");
+      setNote(null);
+    } catch {
+      setNote("The reply could not be sent.");
+    } finally {
+      setWarned(false);
+    }
+  };
+  return (
+    <form className="session-card-reply" onSubmit={(event) => void send(event)}>
+      <input
+        type="text"
+        value={text}
+        placeholder="Reply to this session"
+        aria-label="Reply to this session"
+        onChange={(event) => {
+          setText(event.target.value);
+          setWarned(false);
+        }}
+      />
+      <button type="submit" className="secondary-btn" disabled={!text.trim()}>
+        {warned ? "Send anyway" : "Send"}
+      </button>
+      {warned && warning ? (
+        <p className="session-card-note" role="status">
+          {warning}
+        </p>
+      ) : null}
+      {note ? (
+        <p className="session-card-note" role="status">
+          {note}
+        </p>
+      ) : null}
+    </form>
+  );
+}
+
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [active]);
+  return now;
+}
+
+export function SessionCardView({
+  row,
+  place,
+  now,
+  large = false,
+  current = false,
+  onOpen,
+  children,
+}: {
+  row: SessionCardRow;
+  /** Where the session runs: its workspace's name. */
+  place?: string;
+  now: number;
+  large?: boolean;
+  current?: boolean;
+  onOpen?: () => void;
+  /** The question the session asks, with its answers. */
+  children?: ReactNode;
+}) {
+  const { entry, state } = row;
+  const card = entry?.card;
+  const age = sessionCardAge(row.changedAt, now);
+  const steps = card?.steps;
+  return (
+    <article
+      className={`session-card is-${state}${large ? " is-large" : ""}${
+        current ? " is-current" : ""
+      }`}
+    >
+      <header className="session-card-head">
+        <span className="session-card-state">
+          {SESSION_CARD_STATE_LABEL[state]}
+        </span>
+        {place ? <span className="session-card-place">{place}</span> : null}
+        {age ? (
+          <time className="session-card-age">
+            {age === "now" ? age : `${age} ago`}
+          </time>
+        ) : null}
+      </header>
+      {card ? (
+        <p className="session-card-purpose">{card.purpose}</p>
+      ) : (
+        <p className="session-card-purpose is-title">
+          {entry?.title || "Untitled session"}
+        </p>
+      )}
+      {card && entry?.title ? (
+        <p className="session-card-title">{entry.title}</p>
+      ) : null}
+      {!card && entry?.excerpt ? (
+        <p className="session-card-excerpt">{entry.excerpt}</p>
+      ) : null}
+      {state === "needs-you" && card?.waiting_on ? (
+        <p className="session-card-waiting">{card.waiting_on}</p>
+      ) : null}
+      {children}
+      {card?.done?.length || card?.next || steps ? (
+        <dl className="session-card-facts">
+          {card.done?.length ? (
+            <>
+              <dt>Done</dt>
+              <dd>
+                <ul>
+                  {card.done.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </dd>
+            </>
+          ) : null}
+          {steps ? (
+            <>
+              <dt>Step</dt>
+              <dd className="session-card-steps">
+                <progress value={steps.current} max={steps.total} />
+                <span>
+                  {steps.current} of {steps.total}
+                  {steps.label ? ` · ${steps.label}` : ""}
+                </span>
+              </dd>
+            </>
+          ) : null}
+          {card.next ? (
+            <>
+              <dt>Next</dt>
+              <dd>{card.next}</dd>
+            </>
+          ) : null}
+        </dl>
+      ) : null}
+      {card?.diagram ? (
+        <figure className="session-card-diagram">
+          <MermaidDiagram code={card.diagram} fitToWidth />
+          {card.diagram_caption ? (
+            <figcaption>{card.diagram_caption}</figcaption>
+          ) : null}
+        </figure>
+      ) : null}
+      {onOpen ? (
+        <button type="button" className="session-card-open" onClick={onOpen}>
+          Open session
+          <ArrowUpRight size={13} aria-hidden="true" />
+        </button>
+      ) : null}
+    </article>
+  );
+}
+
+export function SessionPanel({
+  mobile,
+  zen,
+  activePaneId,
+}: {
+  mobile: boolean;
+  zen: boolean;
+  /** The pane in front of the user. */
+  activePaneId: string | null;
+}) {
+  const open = useSessionPanelOpen() && !(zen && !mobile);
+  const view = useSessionPanelView();
+  const rows = useRows();
+  const workspaces = useStoreSelector((s) => s.workspaces);
+  const now = useNow(open);
+
+  // SessionPanel.css gives the panes' area the panel's width.
+  useLayoutEffect(() => {
+    if (!open || mobile) return;
+    const root = document.documentElement;
+    root.dataset.sessionPanel = "open";
+    return () => {
+      delete root.dataset.sessionPanel;
+    };
+  }, [open, mobile]);
+
+  // A waiting session's menu moves without any change of state.
+  const watching = open && rows.some((row) => row.entry?.screen);
+  useEffect(() => {
+    if (!watching) return;
+    const timer = window.setInterval(refreshSessionCards, 2_000);
+    return () => window.clearInterval(timer);
+  }, [watching]);
+
+  if (!open) return null;
+
+  const place = (pane: Pane) => {
+    const workspace = workspaces.find(
+      (candidate) => candidate.workspace_id === pane.workspace_id,
+    );
+    return workspace ? workspaceDisplayName(workspace) : undefined;
+  };
+  const openSession = (pane: Pane) => {
+    void store.focusPane(pane.pane_id);
+    if (mobile) sessionPanel.setOpen(false);
+  };
+  const controls = (row: Row) => (
+    <>
+      {row.question ? (
+        <SessionCardAnswers
+          pane={row.pane}
+          question={row.question}
+          onOpen={() => openSession(row.pane)}
+        />
+      ) : null}
+      {row.question || row.state === "working" ? null : (
+        <SessionCardReply pane={row.pane} />
+      )}
+    </>
+  );
+  const currentRow = rows.find((row) => row.pane.pane_id === activePaneId);
+  const othersWaiting = rows.filter(
+    (row) => row.state === "needs-you" && row.pane.pane_id !== activePaneId,
+  ).length;
+
+  return (
+    <aside
+      className={`session-panel${mobile ? " is-mobile" : ""}`}
+      aria-label="Sessions"
+    >
+      <header className="session-panel-head">
+        <div className="session-panel-views" role="tablist">
+          {(["this", "all"] as const).map((name) => (
+            <button
+              key={name}
+              type="button"
+              role="tab"
+              aria-selected={view === name}
+              className={view === name ? "is-current" : ""}
+              onClick={() => sessionPanel.setView(name)}
+            >
+              {name === "this"
+                ? "This session"
+                : `All sessions (${rows.length})`}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="session-panel-close"
+          aria-label="Close sessions"
+          title="Close"
+          onClick={() => sessionPanel.setOpen(false)}
+        >
+          <X size={15} aria-hidden="true" />
+        </button>
+      </header>
+      <div className="session-panel-body">
+        {view === "this" ? (
+          <>
+            {othersWaiting ? (
+              <button
+                type="button"
+                className="session-panel-others"
+                onClick={() => sessionPanel.setView("all")}
+              >
+                {othersWaiting} other{othersWaiting === 1 ? "" : "s"} need
+                {othersWaiting === 1 ? "s" : ""} you
+                <ArrowUpRight size={13} aria-hidden="true" />
+              </button>
+            ) : null}
+            {currentRow ? (
+              <SessionCardView
+                key={currentRow.pane.pane_id}
+                row={currentRow}
+                place={place(currentRow.pane)}
+                now={now}
+                large
+              >
+                {controls(currentRow)}
+              </SessionCardView>
+            ) : (
+              <p className="session-panel-empty">
+                The pane in front of you has no agent session.
+              </p>
+            )}
+          </>
+        ) : rows.length ? (
+          rows.map((row) => (
+            <SessionCardView
+              key={row.pane.pane_id}
+              row={row}
+              place={place(row.pane)}
+              now={now}
+              current={row.pane.pane_id === activePaneId}
+              onOpen={() => openSession(row.pane)}
+            >
+              {controls(row)}
+            </SessionCardView>
+          ))
+        ) : (
+          <p className="session-panel-empty">No agent sessions are open.</p>
+        )}
+      </div>
+    </aside>
+  );
+}

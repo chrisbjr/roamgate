@@ -12,6 +12,7 @@ import {
   type AgentSessionFileAccess,
 } from "./session-file-access";
 import { readAntigravitySessionRecords } from "./antigravity-session";
+import { createSessionCardLister } from "./session-card-list";
 import {
   createSessionProjectionCache,
   readSessionProjection,
@@ -32,6 +33,12 @@ export function createAgentSessionHandlers(args: {
   const resolverContext = createAgentSessionResolverContext();
   const cache = createSessionProjectionCache(args.files);
   return {
+    /** Personal build: the session panel's card for each agent pane. */
+    readCards: createSessionCardLister(
+      args.herdrCall,
+      args.files,
+      resolverContext,
+    ),
     listWithActivity: async (params: Record<string, unknown>) =>
       enrichAgentActivity(
         await args.herdrCall("agent.list", params),

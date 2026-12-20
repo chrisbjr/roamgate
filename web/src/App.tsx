@@ -134,6 +134,8 @@ import "./components/MobileTabSheet.css";
 import "./components/CreateWorkspaceDialog.css";
 import { requestClosePane, requestCloseTab, TabBar } from "./components/TabBar";
 import { ActionRail } from "./components/personal/ActionRail";
+import { SessionPanelButton } from "./components/personal/SessionPanelButton";
+import { useSessionPanelOpen } from "./sessionCards";
 import type { TerminalWorkspaceFileRequest } from "./components/TerminalView";
 import { WorkspaceTree } from "./components/WorkspaceTree";
 import { inspectorWasShown, rememberInspectorShown } from "./inspectorShown";
@@ -273,6 +275,11 @@ const ShortcutCheatSheet = lazyWithReload("shortcut-cheatsheet", () =>
   })),
 );
 
+const SessionPanel = lazyWithReload("session-panel", () =>
+  import("./components/personal/SessionPanel").then((module) => ({
+    default: module.SessionPanel,
+  })),
+);
 const WorkspaceInspectorHost = lazyWithReload("workspace-inspector", () =>
   import("./components/WorkspaceInspectorHost").then((module) => ({
     default: module.WorkspaceInspectorHost,
@@ -4194,6 +4201,7 @@ export default function App() {
       />
     </Suspense>
   ) : null;
+  const sessionPanelOpen = useSessionPanelOpen();
   return (
     <div
       className={`app ${sidebarHidden && !mobile ? "sidebar-hidden" : ""} ${
@@ -4228,6 +4236,7 @@ export default function App() {
             </div>
           ) : null}
           <div className="topbar-command-group">
+            <SessionPanelButton />
             <CommandCombobox
               key={`${resourceUiKey}:commands`}
               onCreateWorkspace={() =>
@@ -4290,6 +4299,15 @@ export default function App() {
           </div>
         </div>
       </ActionRail>
+      {sessionPanelOpen ? (
+        <Suspense fallback={null}>
+          <SessionPanel
+            mobile={mobile}
+            zen={zenMode}
+            activePaneId={activePaneId ?? null}
+          />
+        </Suspense>
+      ) : null}
 
       {zenMode && !mobile ? (
         <button

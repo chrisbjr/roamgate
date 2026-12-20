@@ -425,6 +425,28 @@ html[data-rail="labels"] {
   right: calc(var(--rail-w) + 16px);
 }
 
+/* ===== session panel: the rail's button =====
+   The panel's own styles load with it (components/personal/SessionPanel.css). */
+.session-panel-button {
+  position: relative;
+}
+
+.session-panel-count {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  display: grid;
+  place-items: center;
+  background: var(--yellow);
+  color: #111;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
 /* ===== square corners everywhere =====
    Buttons, pills, inputs, chips, menus and dialogs all go square. Upstream
    hardcodes radii in about 400 rules (no radius token) and a few inline

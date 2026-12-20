@@ -1,0 +1,288 @@
+import { isRecord } from "./session-utils";
+
+// Personal build (`chris` branch): the session panel's cards. A Claude
+// session ends a turn's final message with a fenced `session-card` block of
+// JSON that says what the session is for and where it stands; the panel
+// shows the last valid one. Everything here is model-written text: it is
+// bounded, and the browser renders it as text.
+
+export type SessionCardSteps = {
+  current: number;
+  total: number;
+  label?: string;
+};
+
+export type SessionCard = {
+  /** What the session is for, for a reader who has forgotten it. */
+  purpose: string;
+  /** Whether the session waits on the user. */
+  needs: "you" | "nothing";
+  waiting_on?: string;
+  done?: string[];
+  next?: string;
+  steps?: SessionCardSteps;
+  /** Mermaid source, one of the kinds the bundled renderer draws. */
+  diagram?: string;
+  diagram_caption?: string;
+};
+
+/** What the panel shows for one agent pane. */
+export type SessionCardEntry = {
+  pane_id: string;
+  /** The session's title, as its terminal shows it. */
+  title?: string;
+  card?: SessionCard;
+  /** When the message holding the card was written. */
+  written_at?: string;
+  /** The start of the session's last answer, for a session with no card. */
+  excerpt?: string;
+  /**
+   * The lines on a waiting session's screen, where its question is; the
+   * browser reads the question and its choices from them.
+   */
+  screen?: string[];
+};
+
+export const CARD_LIMITS = {
+  purpose: 140,
+  waiting_on: 140,
+  next: 140,
+  done_items: 3,
+  done_item: 80,
+  step_label: 40,
+  diagram: 2000,
+  diagram_caption: 80,
+  excerpt: 280,
+} as const;
+
+/** The diagram kinds beautiful-mermaid draws. */
+const DIAGRAM_KIND =
+  /^(?:graph|flowchart|stateDiagram(?:-v2)?|sequenceDiagram|classDiagram|erDiagram|xychart(?:-beta)?)\b/;
+
+const CARD_BLOCK = /```session-card[^\n]*\n([\s\S]*?)\n[ \t]*```/g;
+
+/** One line of bounded text: runs of whitespace fold, the excess is cut. */
+function line(value: unknown, limit: number): string | undefined {
+  if (typeof value !== "string") return;
+  const text = value.replace(/\s+/g, " ").trim();
+  if (!text) return;
+  return text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text;
+}
+
+function steps(value: unknown): SessionCardSteps | undefined {
+  if (!isRecord(value)) return;
+  const { current, total } = value;
+  if (
+    typeof current !== "number" ||
+    typeof total !== "number" ||
+    !Number.isInteger(current) ||
+    !Number.isInteger(total) ||
+    total < 1 ||
+    total > 99 ||
+    current < 0 ||
+    current > total
+  )
+    return;
+  const label = line(value.label, CARD_LIMITS.step_label);
+  return { current, total, ...(label ? { label } : {}) };
+}
+
+function diagram(value: unknown): string | undefined {
+  if (typeof value !== "string") return;
+  const source = value.trim();
+  // A cut diagram does not draw, so one over the limit is dropped whole.
+  if (!source || source.length > CARD_LIMITS.diagram) return;
+  const first = source.split("\n").find((row) => row.trim() !== "");
+  return first && DIAGRAM_KIND.test(first.trim()) ? source : undefined;
+}
+
+/**
+ * The card a JSON value describes, or nothing without a purpose. A field of
+ * the wrong shape is dropped and the rest kept; text over its limit is cut.
+ */
+export function sessionCardFromJson(value: unknown): SessionCard | undefined {
+  if (!isRecord(value)) return;
+  const purpose = line(value.purpose, CARD_LIMITS.purpose);
+  if (!purpose) return;
+  const waitingOn = line(value.waiting_on, CARD_LIMITS.waiting_on);
+  const next = line(value.next, CARD_LIMITS.next);
+  const done = Array.isArray(value.done)
+    ? value.done
+        .map((item) => line(item, CARD_LIMITS.done_item))
+        .filter((item): item is string => !!item)
+        .slice(0, CARD_LIMITS.done_items)
+    : [];
+  const progress = steps(value.steps);
+  const drawing = diagram(value.diagram);
+  const caption = drawing
+    ? line(value.diagram_caption, CARD_LIMITS.diagram_caption)
+    : undefined;
+  return {
+    purpose,
+    needs: value.needs === "you" ? "you" : "nothing",
+    ...(waitingOn ? { waiting_on: waitingOn } : {}),
+    ...(done.length ? { done } : {}),
+    ...(next ? { next } : {}),
+    ...(progress ? { steps: progress } : {}),
+    ...(drawing ? { diagram: drawing } : {}),
+    ...(caption ? { diagram_caption: caption } : {}),
+  };
+}
+
+/** The last valid card block in a message's text. */
+export function parseSessionCard(text: string): SessionCard | undefined {
+  let card: SessionCard | undefined;
+  for (const match of text.matchAll(CARD_BLOCK)) {
+    try {
+      card = sessionCardFromJson(JSON.parse(match[1])) ?? card;
+    } catch {
+      // Not JSON: an earlier valid block stays.
+    }
+  }
+  return card;
+}
+
+/** A message's text without its card blocks. */
+export function stripSessionCards(text: string): string {
+  return text.replace(CARD_BLOCK, "").replace(/\n{3,}/g, "\n\n");
+}
+
+/** The start of an answer, for a session that wrote no card. */
+export function answerExcerpt(text: string): string | undefined {
+  // The closing rule and spoken-briefing line say nothing new.
+  const body = stripSessionCards(text).replace(
+    /\n-{3,}\s*\n\s*🔊[\s\S]*$/u,
+    "",
+  );
+  return line(body.replace(/[#*`>]/g, ""), CARD_LIMITS.excerpt);
+}
+
+function assistantText(record: Record<string, unknown>): string {
+  if (record.type !== "assistant" || record.isSidechain === true) return "";
+  const message = record.message;
+  if (!isRecord(message) || !Array.isArray(message.content)) return "";
+  return message.content
+    .map((part: unknown) =>
+      isRecord(part) && part.type === "text" && typeof part.text === "string"
+        ? part.text
+        : "",
+    )
+    .filter(Boolean)
+    .join("\n");
+}
+
+const SCREEN_LINES = 80;
+const SCREEN_COLUMNS = 400;
+
+/** A screen's text as bounded lines, the bottom ones kept. */
+export function screenLines(text: string): string[] {
+  return text
+    .split("\n")
+    .slice(-SCREEN_LINES)
+    .map((row) => row.slice(0, SCREEN_COLUMNS));
+}
+
+export type TranscriptCard = Pick<
+  SessionCardEntry,
+  "card" | "written_at" | "excerpt"
+>;
+
+/**
+ * The newest card in a Claude transcript's records (main conversation
+ * only), and the start of its last answer.
+ */
+export function sessionCardFromRecords(
+  records: Record<string, unknown>[],
+): TranscriptCard {
+  const found: TranscriptCard = {};
+  for (let index = records.length - 1; index >= 0; index--) {
+    const record = records[index];
+    const text = assistantText(record);
+    if (!text) continue;
+    if (found.excerpt === undefined) found.excerpt = answerExcerpt(text) ?? "";
+    const card = parseSessionCard(text);
+    if (!card) continue;
+    found.card = card;
+    if (typeof record.timestamp === "string")
+      found.written_at = record.timestamp;
+    break;
+  }
+  if (!found.excerpt) delete found.excerpt;
+  return found;
+}
+
+/** The complete JSON lines of a transcript's tail; a cut first line is skipped. */
+export function tailRecords(
+  text: string,
+  cutAtStart: boolean,
+): Record<string, unknown>[] {
+  const lines = text.split("\n");
+  if (cutAtStart) lines.shift();
+  const records: Record<string, unknown>[] = [];
+  for (const row of lines) {
+    if (!row) continue;
+    try {
+      const record: unknown = JSON.parse(row);
+      if (isRecord(record)) records.push(record);
+    } catch {
+      // A line still being written.
+    }
+  }
+  return records;
+}
+
+const TAIL_BYTES = 1024 * 1024;
+const DEEP_TAIL_BYTES = 8 * 1024 * 1024;
+
+export type SessionCardFile = { path: string; mtimeMs: number; size?: number };
+
+/**
+ * Reads cards from local Claude transcripts by their tail, so a long
+ * session costs no more than a short one. A transcript is read again only
+ * when it changed, and a session's last card stays when later output
+ * pushed it out of reach.
+ */
+export function createSessionCardReader(
+  readTail: (
+    path: string,
+    bytes: number,
+  ) => Promise<{ text: string; cut: boolean }> = readLocalTail,
+) {
+  const known = new Map<
+    string,
+    { mtimeMs: number; size: number | undefined; value: TranscriptCard }
+  >();
+  return async function read(file: SessionCardFile): Promise<TranscriptCard> {
+    const cached = known.get(file.path);
+    if (cached && cached.mtimeMs === file.mtimeMs && cached.size === file.size)
+      return cached.value;
+    let tail = await readTail(file.path, TAIL_BYTES);
+    let value = sessionCardFromRecords(tailRecords(tail.text, tail.cut));
+    // Never read deeper once a session has shown a card: the one kept below
+    // stands in. A session with none gets one deeper look per change.
+    if (!value.card && tail.cut && !cached?.value.card) {
+      tail = await readTail(file.path, DEEP_TAIL_BYTES);
+      value = {
+        ...sessionCardFromRecords(tailRecords(tail.text, tail.cut)),
+        ...(value.excerpt ? { excerpt: value.excerpt } : {}),
+      };
+    }
+    if (!value.card && cached?.value.card)
+      value = {
+        ...value,
+        card: cached.value.card,
+        ...(cached.value.written_at
+          ? { written_at: cached.value.written_at }
+          : {}),
+      };
+    if (known.size > 500) known.clear();
+    known.set(file.path, { mtimeMs: file.mtimeMs, size: file.size, value });
+    return value;
+  };
+}
+
+async function readLocalTail(path: string, bytes: number) {
+  const file = Bun.file(path);
+  const start = Math.max(0, file.size - bytes);
+  return { text: await file.slice(start).text(), cut: start > 0 };
+}
