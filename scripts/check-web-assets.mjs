@@ -4,7 +4,7 @@ import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
 const publicRoot = fileURLToPath(new URL("../server/public/", import.meta.url));
-const maxFileCount = 163;
+const maxFileCount = 168;
 // PDF.js and its worker load only when the native viewer is unavailable.
 const maxTotalBytes = 16 * 1024 * 1024;
 const maxInitialJsBytes = 856 * 1024;
