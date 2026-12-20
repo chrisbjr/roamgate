@@ -20,6 +20,11 @@ export type SessionCard = {
   waiting_on?: string;
   done?: string[];
   next?: string;
+  /**
+   * Replies the session suggests the user send it, the one it recommends
+   * first. Each must make sense on its own.
+   */
+  replies?: string[];
   steps?: SessionCardSteps;
   /** Mermaid source, one of the kinds the bundled renderer draws. */
   diagram?: string;
@@ -49,6 +54,8 @@ export const CARD_LIMITS = {
   next: 140,
   done_items: 3,
   done_item: 80,
+  replies: 3,
+  reply: 160,
   step_label: 40,
   diagram: 2000,
   diagram_caption: 80,
@@ -112,6 +119,12 @@ export function sessionCardFromJson(value: unknown): SessionCard | undefined {
         .filter((item): item is string => !!item)
         .slice(0, CARD_LIMITS.done_items)
     : [];
+  const replies = Array.isArray(value.replies)
+    ? value.replies
+        .map((item) => line(item, CARD_LIMITS.reply))
+        .filter((item): item is string => !!item)
+        .slice(0, CARD_LIMITS.replies)
+    : [];
   const progress = steps(value.steps);
   const drawing = diagram(value.diagram);
   const caption = drawing
@@ -123,6 +136,7 @@ export function sessionCardFromJson(value: unknown): SessionCard | undefined {
     ...(waitingOn ? { waiting_on: waitingOn } : {}),
     ...(done.length ? { done } : {}),
     ...(next ? { next } : {}),
+    ...(replies.length ? { replies } : {}),
     ...(progress ? { steps: progress } : {}),
     ...(drawing ? { diagram: drawing } : {}),
     ...(caption ? { diagram_caption: caption } : {}),

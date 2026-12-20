@@ -6,6 +6,7 @@ import {
   type ReactNode,
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
 } from "react";
 import {
@@ -137,9 +138,17 @@ function SessionCardAnswers({
  * it. An agent that is not waiting at its prompt gets the same warning and
  * second step as there.
  */
-function SessionCardReply({ pane }: { pane: Pane }) {
+function SessionCardReply({
+  pane,
+  suggestions = [],
+}: {
+  pane: Pane;
+  /** Replies the session suggests, the one it recommends first. */
+  suggestions?: readonly string[];
+}) {
   const client = useConnectionClient();
   const [text, setText] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
   const [warned, setWarned] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const warning = agentPromptWarning(pane.agent, pane.agent_status);
@@ -169,6 +178,7 @@ function SessionCardReply({ pane }: { pane: Pane }) {
   return (
     <form className="session-card-reply" onSubmit={(event) => void send(event)}>
       <input
+        ref={inputRef}
         type="text"
         value={text}
         placeholder="Reply to this session"
@@ -181,6 +191,27 @@ function SessionCardReply({ pane }: { pane: Pane }) {
       <button type="submit" className="secondary-btn" disabled={!text.trim()}>
         {warned ? "Send anyway" : "Send"}
       </button>
+      {suggestions.length ? (
+        // A tap fills the box; nothing goes until Send.
+        <div className="session-card-suggestions">
+          <span>Suggested</span>
+          {suggestions.map((suggestion, index) => (
+            <button
+              key={suggestion}
+              type="button"
+              className={`secondary-btn${index === 0 ? " is-recommended" : ""}`}
+              title="Fill the reply box with this"
+              onClick={() => {
+                setText(suggestion);
+                setWarned(false);
+                inputRef.current?.focus();
+              }}
+            >
+              {suggestion}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {warned && warning ? (
         <p className="session-card-note" role="status">
           {warning}
@@ -412,7 +443,12 @@ export function SessionPanel({
         />
       ) : null}
       {row.question || row.state === "working" ? null : (
-        <SessionCardReply pane={row.pane} />
+        <SessionCardReply
+          pane={row.pane}
+          suggestions={
+            row.state === "needs-you" ? row.entry?.card?.replies : undefined
+          }
+        />
       )}
     </>
   );

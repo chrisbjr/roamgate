@@ -193,3 +193,14 @@ test("a session with no card in reach gets one deeper look", async () => {
   });
   expect(reads).toHaveLength(2);
 });
+
+test("suggested replies are bounded lines, the recommended one first", () => {
+  const replies = (value: unknown) =>
+    sessionCardFromJson({ purpose: "x", replies: value })?.replies;
+  expect(
+    replies(["Yes, install it", " ", 4, "No,\nleave it", "c", "d"]),
+  ).toEqual(["Yes, install it", "No, leave it", "c"]);
+  expect(replies(["r".repeat(500)])?.[0]).toHaveLength(CARD_LIMITS.reply);
+  expect(replies("Yes")).toBeUndefined();
+  expect(replies([])).toBeUndefined();
+});

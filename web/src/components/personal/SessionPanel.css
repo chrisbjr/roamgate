@@ -379,3 +379,30 @@ html[data-session-panel="open"] .action-rail-switch {
   color: var(--text);
   font-size: 13px;
 }
+
+.session-card-suggestions {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.session-card-suggestions span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.session-card-suggestions button {
+  max-width: 100%;
+  min-height: 28px;
+  font-size: 12px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.session-card-suggestions button.is-recommended {
+  border-color: var(--accent);
+  color: var(--text-strong);
+}
