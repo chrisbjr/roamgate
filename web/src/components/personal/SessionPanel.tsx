@@ -327,7 +327,7 @@ export function SessionPanel({
   const workspaces = useStoreSelector((s) => s.workspaces);
   const now = useNow(open);
 
-  // SessionPanel.css gives the panes' area the panel's width.
+  // SessionPanel.css sizes the panel and moves the rail's switch clear of it.
   useLayoutEffect(() => {
     if (!open || mobile) return;
     const root = document.documentElement;

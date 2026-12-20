@@ -1,6 +1,6 @@
 /* Personal build (`chris` branch): the session panel. On desktop a fixed
-   column between the panes and the action rail; the panes give it room, so
-   the session stays in view beside its card. On a phone it takes the
+   column beside the action rail that lies over the panes, as the rail's
+   labels do, so the terminal never resizes. On a phone it takes the
    screen. */
 html {
   --session-panel-w: 0px;
@@ -10,10 +10,7 @@ html[data-session-panel="open"] {
   --session-panel-w: clamp(320px, 30vw, 440px);
 }
 
-html[data-session-panel="open"] .action-rail ~ .body {
-  margin-right: calc(var(--rail-w) + var(--session-panel-w));
-}
-
+/* The rail's hide/show switch moves clear of the panel's close button. */
 html[data-session-panel="open"] .action-rail-switch {
   right: calc(var(--rail-w) + var(--session-panel-w));
 }
@@ -30,6 +27,7 @@ html[data-session-panel="open"] .action-rail-switch {
   border-left: 1px solid var(--shell-border);
   background: var(--shell-panel);
   color: var(--text);
+  box-shadow: var(--shadow-lg);
 }
 
 .session-panel.is-mobile {
@@ -38,6 +36,7 @@ html[data-session-panel="open"] .action-rail-switch {
   width: auto;
   height: auto;
   border-left: 0;
+  box-shadow: none;
   padding-bottom: env(safe-area-inset-bottom);
 }
 
