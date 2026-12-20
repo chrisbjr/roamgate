@@ -447,6 +447,12 @@ html[data-rail="labels"] {
   line-height: 1;
 }
 
+/* A session's card is JSON for the session panel (a fenced `session-card`
+   block at the end of its message): the chat shows the answer without it. */
+pre:has(> code.language-session-card) {
+  display: none;
+}
+
 /* ===== square corners everywhere =====
    Buttons, pills, inputs, chips, menus and dialogs all go square. Upstream
    hardcodes radii in about 400 rules (no radius token) and a few inline
