@@ -40,6 +40,32 @@ html[data-session-panel="open"] .action-rail-switch {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
+/* The left edge, dragged to resize. Wider than it looks, to be easy to
+   catch. */
+.session-panel-resizer {
+  position: absolute;
+  top: 0;
+  left: -4px;
+  z-index: 1;
+  width: 9px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.session-panel-resizer:hover,
+.session-panel-resizer:focus-visible,
+.session-panel-resizer:active {
+  outline: none;
+  background: linear-gradient(
+    to right,
+    transparent 3px,
+    var(--accent) 3px,
+    var(--accent) 6px,
+    transparent 6px
+  );
+}
+
 .session-panel-head {
   flex: none;
   height: 41px;

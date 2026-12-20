@@ -220,7 +220,13 @@ const readView = (): SessionPanelView =>
 function subscribe(listener: () => void) {
   listeners.add(listener);
   const unsubscribe = subscribeLocalStorage((key) => {
-    if (key === null || key === OPEN_KEY || key === VIEW_KEY) listener();
+    if (
+      key === null ||
+      key === OPEN_KEY ||
+      key === VIEW_KEY ||
+      key === WIDTH_KEY
+    )
+      listener();
   });
   return () => {
     listeners.delete(listener);
@@ -233,7 +239,32 @@ function write(key: string, value: string) {
   for (const listener of listeners) listener();
 }
 
+const WIDTH_KEY = "personal.sessionPanel.width";
+export const SESSION_PANEL_MIN_WIDTH = 280;
+
+/**
+ * A panel width that fits: never under the least that holds a card, never
+ * so wide that under 200px of the panes show beside it.
+ */
+export function clampSessionPanelWidth(width: number, viewport: number) {
+  const most = Math.max(SESSION_PANEL_MIN_WIDTH, viewport - 200);
+  return Math.round(Math.min(most, Math.max(SESSION_PANEL_MIN_WIDTH, width)));
+}
+
+/** The width the user dragged the panel to, or null for its own. */
+const readWidth = (): number | null => {
+  const saved = Number(roamgateLocalStorage.getItem(WIDTH_KEY));
+  return Number.isFinite(saved) && saved >= SESSION_PANEL_MIN_WIDTH
+    ? saved
+    : null;
+};
+
 export const sessionPanel = {
+  setWidth: (width: number | null) => {
+    if (width === null) roamgateLocalStorage.removeItem(WIDTH_KEY);
+    else roamgateLocalStorage.setItem(WIDTH_KEY, String(Math.round(width)));
+    for (const listener of listeners) listener();
+  },
   setOpen: (open: boolean) => write(OPEN_KEY, open ? "open" : "closed"),
   toggle: () => write(OPEN_KEY, readOpen() ? "closed" : "open"),
   setView: (view: SessionPanelView) => write(VIEW_KEY, view),
@@ -245,4 +276,8 @@ export function useSessionPanelOpen(): boolean {
 
 export function useSessionPanelView(): SessionPanelView {
   return useSyncExternalStore(subscribe, readView, () => "this" as const);
+}
+
+export function useSessionPanelWidth(): number | null {
+  return useSyncExternalStore(subscribe, readWidth, () => null);
 }

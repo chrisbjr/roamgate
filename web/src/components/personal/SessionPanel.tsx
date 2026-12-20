@@ -1,6 +1,8 @@
 import { ArrowUpRight, X } from "lucide-react";
 import {
   type FormEvent,
+  type KeyboardEvent,
+  type PointerEvent,
   type ReactNode,
   useEffect,
   useLayoutEffect,
@@ -17,11 +19,13 @@ import {
   SESSION_CARD_STATE_LABEL,
   type SessionCardEntry,
   type SessionCardRow,
+  clampSessionPanelWidth,
   refreshSessionCards,
   sessionCardAge,
   sessionPanel,
   useSessionPanelOpen,
   useSessionPanelView,
+  useSessionPanelWidth,
 } from "../../sessionCards";
 import { store, useStoreSelector } from "../../store";
 import type { Pane } from "../../types";
@@ -323,6 +327,7 @@ export function SessionPanel({
 }) {
   const open = useSessionPanelOpen() && !(zen && !mobile);
   const view = useSessionPanelView();
+  const width = useSessionPanelWidth();
   const rows = useRows();
   const workspaces = useStoreSelector((s) => s.workspaces);
   const now = useNow(open);
@@ -332,10 +337,50 @@ export function SessionPanel({
     if (!open || mobile) return;
     const root = document.documentElement;
     root.dataset.sessionPanel = "open";
+    // A dragged width replaces the stylesheet's own.
+    if (width !== null)
+      root.style.setProperty(
+        "--session-panel-w",
+        `${clampSessionPanelWidth(width, window.innerWidth)}px`,
+      );
     return () => {
       delete root.dataset.sessionPanel;
+      root.style.removeProperty("--session-panel-w");
     };
-  }, [open, mobile]);
+  }, [open, mobile, width]);
+
+  // The left edge drags the panel wider or narrower; the arrow keys do the
+  // same, and a double click gives the width back to the stylesheet.
+  const onResizeStart = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const handle = event.currentTarget;
+    const right = handle.parentElement?.getBoundingClientRect().right ?? 0;
+    handle.setPointerCapture(event.pointerId);
+    const onMove = (move: globalThis.PointerEvent) =>
+      sessionPanel.setWidth(
+        clampSessionPanelWidth(right - move.clientX, window.innerWidth),
+      );
+    const onEnd = () => {
+      handle.removeEventListener("pointermove", onMove);
+      handle.removeEventListener("pointerup", onEnd);
+      handle.removeEventListener("pointercancel", onEnd);
+    };
+    handle.addEventListener("pointermove", onMove);
+    handle.addEventListener("pointerup", onEnd);
+    handle.addEventListener("pointercancel", onEnd);
+  };
+  const onResizeKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step =
+      event.key === "ArrowLeft" ? 24 : event.key === "ArrowRight" ? -24 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const current =
+      event.currentTarget.parentElement?.getBoundingClientRect().width ?? 0;
+    sessionPanel.setWidth(
+      clampSessionPanelWidth(current + step, window.innerWidth),
+    );
+  };
 
   // A waiting session's menu moves without any change of state.
   const watching = open && rows.some((row) => row.entry?.screen);
@@ -381,6 +426,19 @@ export function SessionPanel({
       className={`session-panel${mobile ? " is-mobile" : ""}`}
       aria-label="Sessions"
     >
+      {mobile ? null : (
+        <div
+          className="session-panel-resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize sessions panel"
+          title="Drag to resize · double-click to reset"
+          tabIndex={0}
+          onPointerDown={onResizeStart}
+          onKeyDown={onResizeKey}
+          onDoubleClick={() => sessionPanel.setWidth(null)}
+        />
+      )}
       <header className="session-panel-head">
         <div className="session-panel-views" role="tablist">
           {(["this", "all"] as const).map((name) => (

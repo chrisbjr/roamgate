@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  clampSessionPanelWidth,
   sessionCardAge,
   sessionCardChangedAt,
   sessionCardRows,
@@ -117,4 +118,11 @@ test("the fingerprint changes with a session's state or transcript", () => {
     base,
   );
   expect(sessionCardsFingerprint([])).toBe("");
+});
+
+test("a dragged width keeps a card readable and the panes in view", () => {
+  expect(clampSessionPanelWidth(100, 1440)).toBe(280);
+  expect(clampSessionPanelWidth(500.4, 1440)).toBe(500);
+  expect(clampSessionPanelWidth(5000, 1440)).toBe(1240);
+  expect(clampSessionPanelWidth(5000, 300)).toBe(280);
 });
