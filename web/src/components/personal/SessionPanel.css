@@ -31,14 +31,23 @@ html[data-session-panel="open"] .action-rail-switch {
   box-shadow: var(--shadow-lg);
 }
 
+/* On a phone the panel covers the app and follows the app's own keyboard
+   handling (styles/layout/app.css): it keeps the full height and lifts its
+   content, the pinned reply box last, above the software keyboard. */
 .session-panel.is-mobile {
-  inset: 0;
+  top: 0;
+  right: 0;
+  left: 0;
   z-index: 300;
   width: auto;
-  height: auto;
+  height: var(--app-height, 100%);
+  transform: translateY(var(--app-viewport-offset-top, 0px));
   border-left: 0;
   box-shadow: none;
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-bottom: max(
+    env(safe-area-inset-bottom),
+    var(--keyboard-inset-content, var(--keyboard-inset-bottom, 0px))
+  );
 }
 
 /* The left edge, dragged to resize. Wider than it looks, to be easy to
@@ -120,6 +129,17 @@ html[data-session-panel="open"] .action-rail-switch {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+/* The pinned answers or reply box of "This session". Long suggestions or
+   a long question scroll here rather than squeeze the card. */
+.session-panel-foot {
+  flex: none;
+  max-height: 45%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 12px;
+  border-top: 1px solid var(--shell-border);
 }
 
 .session-panel-others {

@@ -429,26 +429,27 @@ export function SessionPanel({
     void store.focusPane(pane.pane_id);
     if (mobile) sessionPanel.setOpen(false);
   };
-  const controls = (row: SessionRow) => (
-    <>
-      {row.question ? (
-        <SessionCardAnswers
-          pane={row.pane}
-          question={row.question}
-          onOpen={() => openSession(row.pane)}
-        />
-      ) : null}
-      {row.question || row.state === "working" ? null : (
-        <SessionCardReply
-          pane={row.pane}
-          suggestions={
-            row.state === "needs-you" ? row.entry?.card?.replies : undefined
-          }
-        />
-      )}
-    </>
-  );
+  // A session asking a question gets its answers; one at its prompt gets a
+  // reply box; one still working gets neither.
+  const controls = (row: SessionRow) =>
+    row.question ? (
+      <SessionCardAnswers
+        pane={row.pane}
+        question={row.question}
+        onOpen={() => openSession(row.pane)}
+      />
+    ) : row.state === "working" ? null : (
+      <SessionCardReply
+        pane={row.pane}
+        suggestions={
+          row.state === "needs-you" ? row.entry?.card?.replies : undefined
+        }
+      />
+    );
   const currentRow = rows.find((row) => row.pane.pane_id === activePaneId);
+  // In "This session" the answers or reply box stay pinned under the card,
+  // where a long card cannot scroll them out of reach.
+  const pinned = view === "this" && currentRow ? controls(currentRow) : null;
   const othersWaiting = rows.filter(
     (row) => row.state === "needs-you" && row.pane.pane_id !== activePaneId,
   ).length;
@@ -519,9 +520,7 @@ export function SessionPanel({
                 place={place(currentRow.pane)}
                 now={now}
                 large
-              >
-                {controls(currentRow)}
-              </SessionCardView>
+              />
             ) : (
               <p className="session-panel-empty">
                 The pane in front of you has no agent session.
@@ -545,6 +544,11 @@ export function SessionPanel({
           <p className="session-panel-empty">No agent sessions are open.</p>
         )}
       </div>
+      {pinned ? (
+        <div className="session-panel-foot" key={currentRow?.pane.pane_id}>
+          {pinned}
+        </div>
+      ) : null}
     </aside>
   );
 }
