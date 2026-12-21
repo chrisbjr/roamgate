@@ -1,9 +1,9 @@
 import { isRecord, textFromContent } from "./session-utils";
 
 // Personal build (`chris` branch): the session panel's cards. A Claude
-// session ends a turn's final message with a fenced `session-card` block of
-// JSON that says what the session is for and where it stands; the panel
-// shows the last valid one. Everything here is model-written text: it is
+// session says what it is for and where it stands in a card of JSON, written
+// by running the `session-card` command or as a fenced `session-card` block
+// at the end of a message; the panel shows the newest valid one. Everything here is model-written text: it is
 // bounded, and the browser renders it as text.
 
 export type SessionCardSteps = {
@@ -187,6 +187,50 @@ function assistantText(record: Record<string, unknown>): string {
     : "";
 }
 
+/**
+ * The card a session wrote by running the `session-card` command: a shell
+ * command shows as one folded line in the session's terminal, where a block
+ * in its message takes many. The command does nothing with the card; it is
+ * read here, from the call the transcript records.
+ */
+const CARD_COMMAND = /^\s*session-card(?:\s|$)/;
+
+export function sessionCardFromCommand(
+  command: string,
+): SessionCard | undefined {
+  if (!CARD_COMMAND.test(command)) return;
+  const start = command.indexOf("{");
+  const end = command.lastIndexOf("}");
+  if (start < 0 || end < start) return;
+  try {
+    return sessionCardFromJson(JSON.parse(command.slice(start, end + 1)));
+  } catch {
+    // Not JSON: no card.
+  }
+}
+
+function commandCard(record: Record<string, unknown>): SessionCard | undefined {
+  if (
+    record.type !== "assistant" ||
+    record.isSidechain === true ||
+    !isRecord(record.message) ||
+    !Array.isArray(record.message.content)
+  )
+    return;
+  let card: SessionCard | undefined;
+  for (const part of record.message.content as unknown[]) {
+    if (
+      isRecord(part) &&
+      part.type === "tool_use" &&
+      part.name === "Bash" &&
+      isRecord(part.input) &&
+      typeof part.input.command === "string"
+    )
+      card = sessionCardFromCommand(part.input.command) ?? card;
+  }
+  return card;
+}
+
 const SCREEN_LINES = 80;
 const SCREEN_COLUMNS = 400;
 
@@ -255,9 +299,10 @@ export function sessionCardFromRecords(
       continue;
     }
     const text = assistantText(record);
-    if (!text) continue;
-    if (found.excerpt === undefined) found.excerpt = answerExcerpt(text) ?? "";
-    const card = parseSessionCard(text);
+    if (text && found.excerpt === undefined)
+      found.excerpt = answerExcerpt(text) ?? "";
+    const card =
+      commandCard(record) ?? (text ? parseSessionCard(text) : undefined);
     if (!card) continue;
     found.card = answered ? settledCard(card) : card;
     if (typeof record.timestamp === "string")

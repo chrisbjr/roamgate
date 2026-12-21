@@ -4,6 +4,7 @@ import {
   answerExcerpt,
   createSessionCardReader,
   parseSessionCard,
+  sessionCardFromCommand,
   sessionCardFromJson,
   sessionCardFromRecords,
   stripSessionCards,
@@ -311,4 +312,81 @@ test("a shallow read never takes the deeper look; a full one after it does", asy
   });
   await read(file);
   expect(reads).toHaveLength(2);
+});
+
+test("a card can be written by running the session-card command", () => {
+  const json = JSON.stringify({ purpose: "Dad's {odd} report", needs: "you" });
+  const card = { purpose: "Dad's {odd} report", needs: "you" } as const;
+  expect(
+    sessionCardFromCommand(`session-card <<'CARD'\n${json}\nCARD`),
+  ).toEqual(card);
+  expect(sessionCardFromCommand(`  session-card '${json}'`)).toEqual({
+    ...card,
+  });
+  expect(sessionCardFromCommand(`echo session-card ${json}`)).toBeUndefined();
+  expect(sessionCardFromCommand(`session-cards ${json}`)).toBeUndefined();
+  expect(sessionCardFromCommand("session-card")).toBeUndefined();
+  expect(sessionCardFromCommand("session-card {not json}")).toBeUndefined();
+});
+
+test("a transcript's newest card may come from the command", () => {
+  const run = (command: string, timestamp?: string, extra = {}) => ({
+    type: "assistant",
+    ...(timestamp ? { timestamp } : {}),
+    message: {
+      content: [
+        { type: "tool_use", id: "t", name: "Bash", input: { command } },
+      ],
+    },
+    ...extra,
+  });
+  const command = (purpose: string, needs = "nothing") =>
+    `session-card <<'CARD'\n${JSON.stringify({ purpose, needs })}\nCARD`;
+  const result = {
+    type: "user",
+    message: {
+      content: [{ type: "tool_result", tool_use_id: "t", content: "card ok" }],
+    },
+  };
+  expect(
+    sessionCardFromRecords([
+      assistant(`Old.\n${block({ purpose: "From a block" })}`),
+      run(command("From the command", "you"), "T2"),
+      result,
+      assistant("The answer."),
+    ]),
+  ).toEqual({
+    card: { purpose: "From the command", needs: "you" },
+    written_at: "T2",
+    excerpt: "The answer.",
+  });
+  // Another tool's call, another command, and a subagent's are not cards.
+  expect(
+    sessionCardFromRecords([
+      run(command("Sidechain"), undefined, { isSidechain: true }),
+      run("ls -la"),
+      {
+        type: "assistant",
+        message: {
+          content: [
+            {
+              type: "tool_use",
+              id: "w",
+              name: "Write",
+              input: { command: command("Not Bash") },
+            },
+          ],
+        },
+      },
+    ]).card,
+  ).toBeUndefined();
+  // Answered since: it no longer waits on the user.
+  expect(
+    sessionCardFromRecords([
+      run(command("Asked", "you")),
+      result,
+      assistant("Which one?"),
+      { type: "user", message: { content: "The first." } },
+    ]).card,
+  ).toEqual({ purpose: "Asked", needs: "nothing" });
 });
