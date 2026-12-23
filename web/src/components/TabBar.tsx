@@ -5,7 +5,7 @@ import {
   useStoreSelector,
   useEndpointCreationReason,
 } from "../store";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MessageSquareText, PanelRight, Pin } from "lucide-react";
 import type { Tab } from "../types";
@@ -16,6 +16,7 @@ import {
   useTabPins,
 } from "../tabPins";
 import { AgentStatusIcon } from "./AgentStatusIcon";
+import { observeClampedContextMenu } from "./contextMenuPosition";
 import { ActionRailSlot } from "./personal/ActionRail";
 import { ConfirmDialog, TextInputDialog } from "./ModalDialogs";
 import {
@@ -520,6 +521,12 @@ function TabContextMenu({
     };
   }, [state, onClose]);
 
+  useLayoutEffect(() => {
+    const menu = ref.current;
+    if (!state || !menu) return;
+    return observeClampedContextMenu(menu, { left: state.x, top: state.y });
+  }, [state]);
+
   if (!state) return null;
 
   const items = [
@@ -537,20 +544,7 @@ function TabContextMenu({
       reason: pinned ? PINNED_TAB_CLOSE_REASON : null,
     },
   ];
-  const menuMargin = 8;
-  const menuWidth = 200;
-  const style: React.CSSProperties = {
-    position: "fixed",
-    left: Math.max(
-      menuMargin,
-      Math.min(state.x, window.innerWidth - menuWidth - menuMargin),
-    ),
-    top: Math.max(
-      menuMargin,
-      Math.min(state.y, window.innerHeight - items.length * 34 - menuMargin),
-    ),
-    zIndex: 1000,
-  };
+  const style: React.CSSProperties = { position: "fixed", zIndex: 1000 };
 
   return (
     <div ref={ref} className="context-menu" style={style}>

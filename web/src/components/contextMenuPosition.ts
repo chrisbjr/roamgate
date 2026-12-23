@@ -3,19 +3,33 @@ export interface FloatingMenuPosition {
   top: number;
 }
 
-/** Keep a rendered floating menu inside the viewport around its anchor point. */
+/**
+ * Keep a rendered floating menu inside the viewport around its anchor point.
+ * Inputs are viewport pixels; the result is divided by `scale` because the
+ * UI scale's CSS zoom multiplies left/top again when they are applied.
+ */
 export function clampContextMenuPosition(
   anchor: FloatingMenuPosition,
   menu: { width: number; height: number },
   viewport: { width: number; height: number },
+  scale = 1,
   margin = 8,
 ): FloatingMenuPosition {
   const maxLeft = Math.max(margin, viewport.width - menu.width - margin);
   const maxTop = Math.max(margin, viewport.height - menu.height - margin);
   return {
-    left: Math.max(margin, Math.min(anchor.left, maxLeft)),
-    top: Math.max(margin, Math.min(anchor.top, maxTop)),
+    left: Math.max(margin, Math.min(anchor.left, maxLeft)) / scale,
+    top: Math.max(margin, Math.min(anchor.top, maxTop)) / scale,
   };
+}
+
+/** Viewport pixels per CSS pixel, as App measured it for the UI scale. */
+export function measuredUiScale(): number {
+  return (
+    Number.parseFloat(
+      document.documentElement.style.getPropertyValue("--popover-content-zoom"),
+    ) || 1
+  );
 }
 
 /** Re-clamp after menu-content, window, or mobile visual-viewport changes. */
@@ -33,6 +47,7 @@ export function observeClampedContextMenu(
         width: visualViewport?.width ?? window.innerWidth,
         height: visualViewport?.height ?? window.innerHeight,
       },
+      measuredUiScale(),
     );
     menu.style.left = `${position.left}px`;
     menu.style.top = `${position.top}px`;

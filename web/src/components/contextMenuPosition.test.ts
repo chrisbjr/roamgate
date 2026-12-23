@@ -31,4 +31,25 @@ describe("context menu positioning", () => {
       ),
     ).toEqual({ left: 8, top: 8 });
   });
+
+  test("converts viewport pixels to CSS pixels under the UI scale", () => {
+    // Pointer, menu and viewport are viewport pixels; CSS zoom scales the
+    // returned left/top again when they are applied.
+    expect(
+      clampContextMenuPosition(
+        { left: 400, top: 25 },
+        { width: 225, height: 210 },
+        { width: 1400, height: 1000 },
+        1.25,
+      ),
+    ).toEqual({ left: 320, top: 20 });
+    expect(
+      clampContextMenuPosition(
+        { left: 1390, top: 990 },
+        { width: 225, height: 210 },
+        { width: 1400, height: 1000 },
+        1.25,
+      ),
+    ).toEqual({ left: 1167 / 1.25, top: 782 / 1.25 });
+  });
 });

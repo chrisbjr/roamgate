@@ -5,6 +5,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   Suspense,
   useEffect,
+  useLayoutEffect,
   useEffectEvent,
   useMemo,
   useRef,
@@ -68,6 +69,10 @@ import {
   keyboardContextMenuPoint,
   treeKeyboardAction,
 } from "./treeKeyboard";
+import {
+  measuredUiScale,
+  observeClampedContextMenu,
+} from "./contextMenuPosition";
 import {
   FilePreviewContent,
   type ActiveFilePreviewSelection,
@@ -272,6 +277,12 @@ function FileExplorerEntryMenu({
     };
   }, [state]);
 
+  useLayoutEffect(() => {
+    const menu = ref.current;
+    if (!state || !menu) return;
+    return observeClampedContextMenu(menu, { left: state.x, top: state.y });
+  }, [state]);
+
   if (!state) return null;
 
   const { entry } = state;
@@ -319,21 +330,9 @@ function FileExplorerEntryMenu({
         { label: "Refresh files", action: onRefresh },
       ];
   const menuMargin = 8;
-  const menuWidth = ENTRY_MENU_WIDTH;
   const style: React.CSSProperties = {
     position: "fixed",
     width: `min(${ENTRY_MENU_WIDTH}px, calc(100vw - 2 * ${menuMargin}px))`,
-    left: Math.max(
-      menuMargin,
-      Math.min(state.x, window.innerWidth - menuWidth - menuMargin),
-    ),
-    top: Math.max(
-      menuMargin,
-      Math.min(
-        state.y,
-        window.innerHeight - (items.length * 34 + 8) - menuMargin,
-      ),
-    ),
     zIndex: 1000,
   };
 
@@ -1960,12 +1959,14 @@ function FileExplorerContent({
                   .closest<HTMLElement>(".file-row")
                   ?.focus({ preventScroll: true });
                 const rect = e.currentTarget.getBoundingClientRect();
+                const scale = measuredUiScale();
+                const menuHeight = ENTRY_MENU_HEIGHT * scale;
                 const below = rect.bottom + 4;
                 const y =
-                  below + ENTRY_MENU_HEIGHT <= window.innerHeight - 8
+                  below + menuHeight <= window.innerHeight - 8
                     ? below
-                    : Math.max(8, rect.top - 4 - ENTRY_MENU_HEIGHT);
-                openEntryMenu(entry, rect.right - ENTRY_MENU_WIDTH, y);
+                    : Math.max(8, rect.top - 4 - menuHeight);
+                openEntryMenu(entry, rect.right - ENTRY_MENU_WIDTH * scale, y);
               }}
             >
               <Ellipsis size={14} />
