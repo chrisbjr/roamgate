@@ -337,19 +337,6 @@ fn a_transcript_gives_its_sessions_newest_title() {
 }
 
 #[test]
-fn a_tail_skips_its_cut_first_line_and_unfinished_lines() {
-    let records = |text: &str, cut| {
-        tail_records(text.as_bytes(), cut)
-            .into_iter()
-            .map(Value::Object)
-            .collect::<Vec<_>>()
-    };
-    let text = "{\"cut\":tr\n{\"type\":\"user\"}\n[1]\n{\"type\":\"assis";
-    assert_eq!(records(text, true), [json!({"type": "user"})]);
-    assert_eq!(records("{\"a\":1}\n", false), [json!({"a": 1})]);
-}
-
-#[test]
 fn a_screen_keeps_its_bottom_lines() {
     let text = (0..100)
         .map(|n| n.to_string())

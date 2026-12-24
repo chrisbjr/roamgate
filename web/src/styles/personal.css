@@ -45,17 +45,6 @@
   .sidebar-content > .panel + .panel {
     border-top: 1px solid var(--shell-border);
   }
-
-  /* The agent layout switch fills the footer; its group keeps the
-     accessible name, so the "Agents" label goes. */
-  .sidebar .workspace-agent-layout-control > span {
-    display: none;
-  }
-
-  .sidebar .workspace-agent-layout-control > div,
-  .sidebar .workspace-agent-layout-control button {
-    flex: 1;
-  }
 }
 
 /* ===== tab bar =====
@@ -171,22 +160,12 @@
 }
 
 /* Docked panels sit flush against the stage. When the surfaces wrap, the
-   panel moves below the stage, so its line moves to the top and the two
-   heights take back the 8px gap. */
+   panel moves below the stage, so its line moves to the top. */
 .workspace-surfaces {
-  gap: 0;
+  --workspace-surfaces-gap: 0px;
 }
 
 @container workspace-surfaces (max-width: 900px) {
-  .workspace-surfaces:is(.has-annotations, .has-assistant) > .workspace-stage {
-    height: 55%;
-  }
-
-  .workspace-surfaces.has-annotations > .annotation-panel,
-  .workspace-surfaces.has-assistant > .assistant-panel {
-    height: 45%;
-  }
-
   .app .workspace-surfaces.has-annotations > .annotation-panel {
     border-width: 1px 0 0;
   }
@@ -201,6 +180,8 @@
    because the build triples :is() with vendor fallbacks. */
 html {
   --rail-w: 0px;
+  /* Upstream's tab bar (TabBar.css), without its bottom line. */
+  --personal-tabbar-h: 44px;
 }
 
 html[data-rail="icons"],
@@ -367,6 +348,7 @@ html[data-rail="labels"] {
 }
 
 .action-rail.is-labels .connection-switcher-meta {
+  display: block;
   grid-area: 2 / 2;
 }
 
@@ -433,7 +415,7 @@ html[data-rail="labels"] {
   right: var(--rail-w);
   z-index: 119;
   width: 32px;
-  height: 44px;
+  height: var(--personal-tabbar-h);
   display: grid;
   place-items: center;
   border: 0;
@@ -457,7 +439,7 @@ html[data-rail="labels"] {
 /* Toasts sat under the old top bar; they now clear the tab bar and the
    rail. */
 :where(html:not([data-layout="mobile"])) .toast-viewport {
-  top: 46px;
+  top: calc(var(--personal-tabbar-h) + 5px);
   right: calc(var(--rail-w) + 16px);
 }
 
@@ -558,8 +540,8 @@ pre:has(> code.language-session-card) {
 }
 
 /* ===== workspace tree rows (desktop) =====
-   Rows and the footer line run the full sidebar width (the panel keeps 8px
-   padding for the head and footer controls). The toggle chevron lines up
+   Rows run the full sidebar width (the panel keeps 8px padding for the head
+   controls). The toggle chevron lines up
    with the "Workspaces" heading, and nested rows shift with it so agent
    icons stay under the workspace name. Row padding and nested margins are
    inline styles, so the shifts use the toggle and nested padding instead. */
@@ -575,12 +557,5 @@ pre:has(> code.language-session-card) {
 
   .sidebar .agent-row.is-nested {
     padding-left: 1px;
-  }
-
-  .sidebar .workspace-agent-layout-control {
-    margin-right: -8px;
-    margin-left: -8px;
-    padding-right: 10px;
-    padding-left: 10px;
   }
 }

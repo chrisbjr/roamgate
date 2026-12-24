@@ -70,7 +70,10 @@ pub fn line(value: Option<&Value>, limit: usize) -> Option<String> {
     if js::len16(&text) <= limit {
         return Some(text);
     }
-    Some(format!("{}…", js::trim_end(&js::head16(&text, limit - 1))))
+    Some(format!(
+        "{}…",
+        js::trim_end(js::utf16_prefix(&text, limit - 1))
+    ))
 }
 
 /// A list of bounded lines: the empty and the excess are left out.
@@ -184,9 +187,9 @@ fn command_card(content: &Value) -> Option<Obj> {
     content
         .as_array()?
         .iter()
+        .rev()
         .filter(|part| part["type"] == "tool_use" && part["name"] == "Bash")
-        .filter_map(|part| card_from_command(part["input"]["command"].as_str()?))
-        .last()
+        .find_map(|part| card_from_command(part["input"]["command"].as_str()?))
 }
 
 /// A screen's text as bounded lines, the bottom ones kept.
@@ -194,7 +197,7 @@ pub fn screen_lines(text: &str) -> Vec<String> {
     let rows: Vec<&str> = text.split('\n').collect();
     rows[rows.len().saturating_sub(SCREEN_LINES)..]
         .iter()
-        .map(|row| js::head16(row, SCREEN_COLUMNS))
+        .map(|row| js::utf16_prefix(row, SCREEN_COLUMNS).to_owned())
         .collect()
 }
 
@@ -272,19 +275,6 @@ pub fn card_from_records(records: &[Obj]) -> TranscriptCard {
         break;
     }
     found
-}
-
-/// The complete JSON lines of a transcript's tail; a cut first line is
-/// skipped, and so is a last one still being written.
-pub fn tail_records(bytes: &[u8], cut_at_start: bool) -> Vec<Obj> {
-    bytes
-        .split(|&byte| byte == b'\n')
-        .skip(usize::from(cut_at_start))
-        .filter_map(|row| match serde_json::from_slice(row) {
-            Ok(Value::Object(record)) => Some(record),
-            _ => None,
-        })
-        .collect()
 }
 
 #[cfg(test)]

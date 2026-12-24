@@ -337,9 +337,9 @@ async fn the_deeper_look_is_not_repeated_for_a_session_that_has_no_card() {
 }
 
 #[test]
-fn titles_match_whatever_their_case_and_spacing_and_when_cut_short() {
+fn titles_match_whatever_their_case_and_when_cut_short() {
     let same = |a, b| same_session_title(Some(a), Some(b));
-    assert!(same("Fix the  Login page", "fix the login page"));
+    assert!(same("Fix the Login page", "fix the login page"));
     assert!(same(
         "Prioritizing document submissions after meetings",
         "Prioritizing document submi…"

@@ -12,9 +12,8 @@ use crate::files::SessionFiles;
 use crate::js::{self, Obj, sv};
 use crate::resolver::{HerdrCall, ResolverContext, resolve_agent_session_info};
 use crate::session::SessionFile;
-use crate::session_card::{
-    TranscriptCard, card_from_records, line, screen_lines, settled_card, tail_records,
-};
+use crate::session_card::{TranscriptCard, card_from_records, line, screen_lines, settled_card};
+use crate::tail::parse_whole_lines;
 use crate::utils::normalize_agent_name;
 
 const TITLE_LIMIT: usize = 120;
@@ -55,7 +54,7 @@ async fn read_tail(
     let tail = files.read_tail(path, bytes).await?;
     let cut = tail.len() as u64 >= bytes;
     // Megabytes of JSON: off the runtime's workers.
-    let value = tokio::task::spawn_blocking(move || card_from_records(&tail_records(&tail, cut)))
+    let value = tokio::task::spawn_blocking(move || card_from_records(&parse_whole_lines(&tail).0))
         .await
         .map_err(io::Error::other)?;
     Ok((value, cut))
@@ -148,20 +147,13 @@ impl SessionCards {
 }
 
 /// Whether a transcript's title is the one a pane's terminal shows. A long
-/// title is cut on the pane's side, ending in an ellipsis.
+/// title is cut on the pane's side, ending in an ellipsis. Both are folded
+/// by [`line`].
 fn same_session_title(transcript: Option<&str>, pane: Option<&str>) -> bool {
     let (Some(transcript), Some(pane)) = (transcript, pane) else {
         return false;
     };
-    let fold = |title: &str| {
-        js::trim(&js::collapse_space(title, " "))
-            .to_lowercase()
-            .to_owned()
-    };
-    let (a, b) = (fold(transcript), fold(pane));
-    if a.is_empty() || b.is_empty() {
-        return false;
-    }
+    let (a, b) = (transcript.to_lowercase(), pane.to_lowercase());
     if a == b {
         return true;
     }
@@ -244,20 +236,23 @@ async fn entry(cards: &SessionCards, sources: &CardSources<'_>, agent: &Obj, pan
             .or_else(|| agent.get("terminal_title")),
         TITLE_LIMIT,
     );
-    let screen = if sv(agent.get("agent_status")) == "blocked" {
+    let screen = async {
+        if sv(agent.get("agent_status")) != "blocked" {
+            return None;
+        }
         read_screen(sources.herdr, pane).await
-    } else {
-        None
     };
-    let claude = normalize_agent_name(sv(agent.get("agent"))) == "claude";
-    let found = if claude && !sources.files.remote() {
+    let found = async {
+        let claude = normalize_agent_name(sv(agent.get("agent"))) == "claude";
+        if !claude || sources.files.remote() {
+            return TranscriptCard::default();
+        }
         // Missing or unreadable: the title stands in.
         transcript_card(cards, sources, agent, pane, title.as_deref())
             .await
             .unwrap_or_default()
-    } else {
-        TranscriptCard::default()
     };
+    let (screen, found) = tokio::join!(screen, found);
     // The session's title stays here; the pane's own goes with the entry.
     Value::Object(obj! {
         "pane_id" => pane,
