@@ -232,8 +232,8 @@ html[data-rail="labels"] {
 }
 
 .action-rail .topbar-start,
+.action-rail .topbar-context,
 .action-rail .topbar-actions,
-.action-rail .topbar-command-group,
 .action-rail .tabbar-utilities,
 .action-rail-slot {
   display: contents;
@@ -245,13 +245,20 @@ html[data-rail="labels"] {
   height: 34px;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 0 0 14px;
+  justify-content: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 0 0 0 13px;
   border: 0;
   background: none;
   color: var(--topbar-control-text);
   font-size: 12px;
   white-space: nowrap;
+}
+
+/* Icons of 14 to 18px share one column. */
+.action-rail button:not(.config-dropdown *) > svg:first-child {
+  flex: 0 0 18px;
 }
 
 .action-rail button:not(.config-dropdown *):hover,
@@ -268,6 +275,35 @@ html[data-rail="labels"] {
     .action-rail-toggle
   ) {
   box-shadow: inset -2px 0 var(--accent);
+}
+
+/* The breadcrumb's slash and workspace name say what the sidebar and the tab
+   bar already show; the pane search has its shortcut. */
+.action-rail .topbar-context::before,
+.action-rail button.workspace-switch:not(.config-dropdown *) {
+  display: none;
+}
+
+/* The labels upstream's wide top bar has no room or need for. */
+.action-rail.is-labels .command-trigger > span,
+.action-rail.is-labels .ranger-label {
+  display: inline;
+}
+
+.action-rail.is-labels .sidebar-toggle::after {
+  content: "Sidebar";
+}
+
+.action-rail.is-labels .task-inbox-trigger::after {
+  content: "Task inbox";
+}
+
+.action-rail.is-labels .menu-button::after {
+  content: "Menu";
+}
+
+.action-rail .connection-switcher {
+  max-width: none;
 }
 
 /* Group separators; the menu and the labels toggle sit at the bottom. */
@@ -293,7 +329,7 @@ html[data-rail="labels"] {
   button:not(.config-dropdown *)
   > :not(:first-child):not([class*="-count"]):not([class*="-running"]):not(
     [class*="-dot"]
-  ):not(.connection-switcher-warning),
+  ):not([class*="-badge"]):not(.connection-switcher-warning),
 .action-rail:not(.is-labels) .brand > span {
   position: absolute;
   width: 1px;
@@ -397,7 +433,7 @@ html[data-rail="labels"] {
   right: var(--rail-w);
   z-index: 119;
   width: 32px;
-  height: 41px;
+  height: 44px;
   display: grid;
   place-items: center;
   border: 0;
@@ -429,6 +465,11 @@ html[data-rail="labels"] {
    The panel's own styles load with it (components/personal/SessionPanel.css). */
 .session-panel-button {
   position: relative;
+}
+
+/* A phone's top bar has room for the icon only. */
+.topbar .session-panel-button > span {
+  display: none;
 }
 
 .session-panel-count {
@@ -469,7 +510,25 @@ pre:has(> code.language-session-card) {
    handles. */
 .status-dot,
 .agent-status-icon-dot,
-.workspace-agent-dot,
+.ws-agent-dot,
+.workspace-host-dot,
+.workspace-tree-coordinator-dot,
+.workspace-inspector-views-dot,
+.activity-dot,
+.background-work-dot,
+.agent-mcp-dot,
+.agent-history-status-pulse,
+.agent-chat-shell-spinner,
+.review-working-mark,
+.subagent-tree-parent-dot,
+.subagent-tree-spinner,
+.subagent-swipe-dots > span,
+.voice-chat-overlay-avatar,
+.voice-chat-overlay-avatar::after,
+.work-draft-dot,
+.work-state-dot,
+.needs-you-mark,
+.companion-chip-dot,
 .connection-browser-dot,
 .connection-runtime-dot,
 .menu-update-dot,

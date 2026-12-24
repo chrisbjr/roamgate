@@ -6672,8 +6672,10 @@ export default function App() {
               onClick={openNeedsYou}
             >
               <span className="needs-you-mark" aria-hidden="true" />
-              {needsYouCount}
-              {mobile ? null : ` need${needsYouCount === 1 ? "s" : ""} you`}
+              <span className="needs-you-count">{needsYouCount}</span>
+              {mobile ? null : (
+                <span>{`need${needsYouCount === 1 ? "s" : ""} you`}</span>
+              )}
             </button>
           ) : null}
           <CompanionChip />

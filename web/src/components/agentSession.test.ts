@@ -11,7 +11,6 @@ import {
   paneHasAgentHistory,
   shouldShowAgentStatusLabel,
   summarizeTabAgents,
-  summarizeWorkspaceAgents,
   toolArgumentsPreview,
 } from "./agentSession";
 
@@ -187,35 +186,5 @@ describe("agent session presentation", () => {
     expect(firstLinePreview("\n  first line  \nsecond")).toBe("first line");
     expect(firstLinePreview("")).toBe("");
     expect(firstLinePreview("x".repeat(120), 10)).toBe(`${"x".repeat(10)}…`);
-  });
-
-  test("rolls a workspace's agents up to its most urgent state", () => {
-    const pane = (agent: string, agent_status: string) => ({
-      agent,
-      agent_status,
-    });
-
-    expect(summarizeWorkspaceAgents([])).toBeNull();
-    expect(
-      summarizeWorkspaceAgents([pane("claude", "idle"), pane("codex", "done")]),
-    ).toEqual({
-      status: "done",
-      label: "2 agents: 1 done, 1 idle",
-    });
-    expect(
-      summarizeWorkspaceAgents([
-        pane("claude", "idle"),
-        pane("claude", "Working"),
-        pane("codex", "blocked"),
-        pane("pi", "working"),
-      ]),
-    ).toEqual({
-      status: "blocked",
-      label: "4 agents: 1 blocked, 2 working, 1 idle",
-    });
-    expect(summarizeWorkspaceAgents([pane("codex", "")])).toEqual({
-      status: "unknown",
-      label: "1 agent: 1 unknown",
-    });
   });
 });

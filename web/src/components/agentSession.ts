@@ -1,5 +1,4 @@
 import type { ConnectionClient } from "../api";
-import { agentAttentionPriority } from "../agentOrder";
 import { connectionHttpPath } from "../connectionHttp";
 import { downloadFileFromUrl } from "../downloadFile";
 import { store } from "../store";
@@ -124,37 +123,6 @@ export function summarizeTabAgents<
     additionalAgents: agents.length - 1,
     agents,
     status,
-  };
-}
-
-export type WorkspaceAgentSummary = {
-  status: AgentStateKind;
-  label: string;
-};
-
-/**
- * Rolls a workspace's agents up to the state that most needs attention, in the
- * same order as the tab chips, for the status dot on its sidebar row, with a
- * count of each state for its tooltip.
- */
-export function summarizeWorkspaceAgents<T extends Pick<Pane, "agent_status">>(
-  panes: readonly T[],
-): WorkspaceAgentSummary | null {
-  if (panes.length === 0) return null;
-  const counts = new Map<AgentStateKind, number>();
-  for (const pane of panes) {
-    const kind = agentStateKind(pane.agent_status);
-    counts.set(kind, (counts.get(kind) ?? 0) + 1);
-  }
-  const kinds = [...counts.keys()].sort(
-    (a, b) => agentAttentionPriority(a) - agentAttentionPriority(b),
-  );
-  const noun = panes.length === 1 ? "agent" : "agents";
-  return {
-    status: kinds[0],
-    label: `${panes.length} ${noun}: ${kinds
-      .map((kind) => `${counts.get(kind)} ${kind}`)
-      .join(", ")}`,
   };
 }
 
