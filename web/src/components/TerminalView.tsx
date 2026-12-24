@@ -17,6 +17,8 @@ import { isMobileLayout, LAYOUT_CHANGE_EVENT } from "../layoutPreferences";
 import { terminalFontOptions } from "../appearance";
 import { detectShortcutPlatform } from "../shortcutBindings";
 import { PaneDragHandle, PaneMoveMenu } from "./PaneMoveMenu";
+import { useBackAsEscape } from "../backAsEscape";
+import { isEditableElement } from "../editableElement";
 import { useSystemBack } from "../systemBack";
 import {
   getShortcutSnapshot,
@@ -301,12 +303,6 @@ function isApplePlatform() {
 
 function shouldAvoidVirtualKeyboard() {
   return isMobileLayout() || window.matchMedia("(any-pointer: coarse)").matches;
-}
-
-function isEditableElement(target: EventTarget | null) {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable) return true;
-  return ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 }
 
 function isSafariBrowser() {
@@ -1187,15 +1183,23 @@ export function TerminalView({
   const focusTerminalInputRef = useRef(focusTerminalInput);
   focusTerminalInputRef.current = focusTerminalInput;
 
-  const sendControl = (bytes: number[]) => {
-    if (shouldAvoidVirtualKeyboard() && composerModeRef.current !== "direct")
-      blurTerminalInput();
+  const sendToTerminal = (bytes: number[]) => {
     const terminalId = desiredTerminalRef.current ?? pane?.terminal_id;
     if (!terminalId) return;
     sendBytes(connectionClient, new Uint8Array(bytes), terminalId).catch(
       () => {},
     );
   };
+  const sendControl = (bytes: number[]) => {
+    if (shouldAvoidVirtualKeyboard() && composerModeRef.current !== "direct")
+      blurTerminalInput();
+    sendToTerminal(bytes);
+  };
+  // Android's Back (and the tablet Esc key it becomes) sends Esc here. It
+  // keeps focus: that key implies a keyboard the user is still typing on.
+  useBackAsEscape(visible && isActivePane && !chatShown, () =>
+    sendToTerminal([0x1b]),
+  );
 
   const scrollPage = useCallback(
     (direction: "up" | "down", amount: "full" | "half" = "full") => {

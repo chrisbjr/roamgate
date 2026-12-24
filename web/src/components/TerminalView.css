@@ -181,7 +181,11 @@
     opacity: 0;
     pointer-events: none;
   }
+}
 
+/* The key bar also serves touch tablets in the desktop layout, whose Android
+   keyboards cannot send Esc. */
+:where(html[data-layout="mobile"], html[data-pointer="coarse"]) {
   .terminal-mobile-keys {
     position: absolute;
     top: 10px;
@@ -324,6 +328,37 @@
     background: var(--accent-soft);
   }
 
+  @media (hover: none) and (pointer: coarse) and (forced-colors: none) {
+    .terminal-mobile-keys:not(.is-open)
+      .terminal-mobile-keys-toggle:hover:not(:disabled):not(:active) {
+      border-color: color-mix(in srgb, var(--border) 72%, transparent);
+      background: color-mix(in srgb, var(--panel) 68%, transparent);
+      box-shadow: var(--shadow-lg);
+    }
+
+    .terminal-mobile-keys-panel button:hover:not(:disabled):not(:active) {
+      border-color: color-mix(in srgb, var(--border) 72%, var(--text) 28%);
+      background: color-mix(in srgb, var(--panel-2) 76%, transparent);
+      box-shadow: none;
+    }
+
+    .terminal-mobile-side-shortcuts button:hover:not(:disabled):not(:active) {
+      border-color: color-mix(in srgb, var(--border) 72%, var(--text) 28%);
+      background: color-mix(in srgb, var(--panel) 70%, transparent);
+      box-shadow: var(--shadow-lg);
+    }
+  }
+}
+
+/* Clear the desktop pane toolbar (8px inset, 30px tall) in the same corner. */
+:where(html[data-layout="desktop"][data-pointer="coarse"]) {
+  .terminal-mobile-keys {
+    top: 46px;
+  }
+}
+
+/* Keep mobile styling in sync with the saved layout and URL override. */
+:where(html[data-layout="mobile"]) {
   .terminal-mobile-side-shortcuts {
     /* Anchor to the mobile viewport rather than the shrinking terminal, so
        Composer and shortcut-row changes cannot move this control stack. */
@@ -373,30 +408,6 @@
   .terminal-mobile-side-shortcuts button:active {
     border-color: var(--accent);
     background: var(--accent-soft);
-  }
-}
-
-/* Keep mobile styling in sync with the saved layout and URL override. */
-:where(html[data-layout="mobile"]) {
-  @media (hover: none) and (pointer: coarse) and (forced-colors: none) {
-    .terminal-mobile-keys:not(.is-open)
-      .terminal-mobile-keys-toggle:hover:not(:disabled):not(:active) {
-      border-color: color-mix(in srgb, var(--border) 72%, transparent);
-      background: color-mix(in srgb, var(--panel) 68%, transparent);
-      box-shadow: var(--shadow-lg);
-    }
-
-    .terminal-mobile-keys-panel button:hover:not(:disabled):not(:active) {
-      border-color: color-mix(in srgb, var(--border) 72%, var(--text) 28%);
-      background: color-mix(in srgb, var(--panel-2) 76%, transparent);
-      box-shadow: none;
-    }
-
-    .terminal-mobile-side-shortcuts button:hover:not(:disabled):not(:active) {
-      border-color: color-mix(in srgb, var(--border) 72%, var(--text) 28%);
-      background: color-mix(in srgb, var(--panel) 70%, transparent);
-      box-shadow: var(--shadow-lg);
-    }
   }
 }
 

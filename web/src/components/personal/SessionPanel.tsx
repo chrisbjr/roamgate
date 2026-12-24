@@ -13,6 +13,7 @@ import {
   type SessionCardQuestion,
   sessionCardQuestion,
 } from "../../sessionCardPrompt";
+import { useSystemBack } from "../../systemBack";
 import { sendTerminalComposerText } from "../../terminalComposerSend";
 import { useConnectionClient } from "../../useConnectionClient";
 import { agentPromptWarning } from "../agentSession";
@@ -351,6 +352,8 @@ export function SessionPanel({
   const rows = useSessionRows();
   const workspaces = useStoreSelector((s) => s.workspaces);
   const now = useNow();
+  // On a phone the panel covers the screen; Back closes it.
+  useSystemBack(true, () => sessionPanel.setOpen(false), "panel");
 
   // SessionPanel.css sizes the panel and moves the rail's switch clear of it.
   useLayoutEffect(() => {

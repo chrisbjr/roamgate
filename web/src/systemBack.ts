@@ -51,6 +51,20 @@ export function useSystemBack(
   }, [active, level]);
 }
 
+/** Open layers own Back; anything else that catches Back must step aside. */
+export function systemBackLayerCount() {
+  return layers.size;
+}
+
+export function subscribeSystemBackLayers(listener: () => void) {
+  layerListeners.add(listener);
+  return () => {
+    layerListeners.delete(listener);
+  };
+}
+
+const layerListeners = new Set<() => void>();
+let notifiedLayers = 0;
 const GUARD = "roamgateBack";
 const BASE = "roamgateBackBase";
 const layers = new Set<Layer>();
@@ -92,6 +106,10 @@ function scheduleReconcile() {
 
 function reconcile() {
   reconcileScheduled = false;
+  if (layers.size !== notifiedLayers) {
+    notifiedLayers = layers.size;
+    for (const listener of layerListeners) listener();
+  }
   if (backPending || leaving) return;
   const depth = guardDepth(window.history.state);
   if (layers.size > 0) forwardBase = undefined;

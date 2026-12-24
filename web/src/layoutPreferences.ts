@@ -87,11 +87,14 @@ function isLandscapePhone() {
 type LayoutSnapshot = {
   preferences: LayoutPreferences;
   mobile: boolean;
+  /** A touch-first screen: a tablet, even with its keyboard attached. */
+  touch: boolean;
   urlOverride: LayoutMode | null;
 };
 const serverSnapshot: LayoutSnapshot = {
   preferences: defaults,
   mobile: false,
+  touch: false,
   urlOverride: null,
 };
 let snapshot = serverSnapshot;
@@ -105,16 +108,19 @@ function publishLayout(preferences = snapshot.preferences) {
     window.location.search,
     isLandscapePhone(),
   );
+  const touch = window.matchMedia("(pointer: coarse)").matches;
   const urlOverride = layoutUrlOverride(window.location.search);
   document.documentElement.dataset.layout = mobile ? "mobile" : "desktop";
+  document.documentElement.dataset.pointer = touch ? "coarse" : "fine";
   if (
     preferences === snapshot.preferences &&
     mobile === snapshot.mobile &&
+    touch === snapshot.touch &&
     urlOverride === snapshot.urlOverride
   )
     return;
   const layoutChanged = mobile !== snapshot.mobile;
-  snapshot = { preferences, mobile, urlOverride };
+  snapshot = { preferences, mobile, touch, urlOverride };
   for (const listener of listeners) listener();
   if (layoutChanged) window.dispatchEvent(new Event(LAYOUT_CHANGE_EVENT));
 }
@@ -133,6 +139,10 @@ export function initializeLayoutPreferences() {
   if (initialized || typeof window === "undefined") return;
   initialized = true;
   publishLayout(readPreferences());
+  // Older Safari and test stubs lack MediaQueryList events.
+  window
+    .matchMedia("(pointer: coarse)")
+    .addEventListener?.("change", () => publishLayout());
   window.addEventListener("resize", () => publishLayout());
   window.addEventListener("popstate", () => publishLayout());
   subscribeLocalStorage((key) => {
@@ -165,7 +175,7 @@ export function updateLayoutPreferences(patch: Partial<LayoutPreferences>) {
   publishLayout(preferences);
 }
 
-function subscribe(listener: () => void) {
+export function subscribeLayout(listener: () => void) {
   initializeLayoutPreferences();
   listeners.add(listener);
   return () => {
@@ -177,9 +187,13 @@ export function isMobileLayout() {
   return snapshot.mobile;
 }
 
+export function isTouchFirst() {
+  return snapshot.touch;
+}
+
 export function useLayoutPreferences() {
   return useSyncExternalStore(
-    subscribe,
+    subscribeLayout,
     () => snapshot,
     () => serverSnapshot,
   );

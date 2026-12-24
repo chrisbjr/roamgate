@@ -251,6 +251,8 @@ async function registerDomTests() {
   }));
   mock.module("../layoutPreferences", () => ({
     isMobileLayout: () => mobileLayout,
+    isTouchFirst: () => false,
+    subscribeLayout: () => () => {},
     useLayoutPreferences: () => ({ mobile: mobileLayout }),
     LAYOUT_CHANGE_EVENT: "test-layout-change",
   }));
