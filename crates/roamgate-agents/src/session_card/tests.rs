@@ -322,6 +322,25 @@ fn a_card_the_user_has_answered_since_no_longer_waits_on_them() {
 }
 
 #[test]
+fn a_built_in_command_or_a_notice_does_not_answer_a_card() {
+    let asking = assistant(&block(json!({"purpose": "Deploy", "needs": "you"})));
+    let needs = |record: Value| {
+        read_card(vec![asking.clone(), record, assistant("Noted.")]).unwrap()["needs"].clone()
+    };
+    for text in [
+        "<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args></command-args>",
+        "<local-command-stdout>Set model to Opus</local-command-stdout>",
+        "<task-notification>\n<task-id>b1</task-id>\n</task-notification>",
+    ] {
+        assert_eq!(needs(user(json!(text))), "you", "{text}");
+    }
+    // A skill the user ran is something they asked of the session.
+    let skill = "<command-message>ship</command-message>\n<command-name>/ship</command-name>";
+    assert_eq!(needs(user(json!(skill))), "nothing");
+    assert_eq!(needs(user(json!("Yes, deploy"))), "nothing");
+}
+
+#[test]
 fn a_transcript_gives_its_sessions_newest_title() {
     let title = |records| read(records).session_title;
     assert_eq!(

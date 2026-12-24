@@ -221,12 +221,20 @@ pub fn settled_card(mut card: Obj) -> Obj {
     card
 }
 
+/// What Claude Code writes as the user's turn that is not the user answering:
+/// a built-in command (`/model`; a skill's starts with `<command-message>`),
+/// its output, and a background task's notice.
+const NOT_A_REPLY: [&str; 3] = ["<command-name>", "<local-command-", "<task-notification>"];
+
 /// Whether a record is something the user sent in the main conversation.
 fn is_user_prompt(record: &Obj) -> bool {
+    if js::is_true(record.get("isMeta")) {
+        return false;
+    }
     // A tool's result is a user record too; text_from_content leaves it out.
-    !js::is_true(record.get("isMeta"))
-        && content(record, "user")
-            .is_some_and(|content| !js::trim(&text_from_content(Some(content))).is_empty())
+    let text = text_from_content(content(record, "user"));
+    let text = js::trim(&text);
+    !text.is_empty() && !NOT_A_REPLY.iter().any(|tag| text.starts_with(tag))
 }
 
 fn session_title(records: &[Obj]) -> Option<String> {

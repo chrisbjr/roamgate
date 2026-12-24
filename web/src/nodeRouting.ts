@@ -53,6 +53,7 @@ const NODE_METHODS = new Set([
   "agent_tasks.get",
   "agent_commands.get",
   "agent_artifacts.get",
+  "agent_cards.get",
   // Git reads used by Changes and Files (not reviews).
   "git.commit_file",
   "git.commit_preview",

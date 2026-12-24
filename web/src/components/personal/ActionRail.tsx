@@ -82,8 +82,8 @@ export function ActionRail({
   useEffect(() => {
     if (mobile) return;
     // The same guards as App.tsx's global shortcuts: nothing fires while
-    // composing, typing, or with a dialog, popover or menu open (the
-    // shortcut settings dialog records keys behind its .modal-backdrop).
+    // composing, typing, or with Preferences (which records shortcuts), a
+    // dialog, popover or menu open.
     const onKey = (event: KeyboardEvent) => {
       if (
         !shortcutMatches(event, "rail.toggle") ||
@@ -92,7 +92,7 @@ export function ActionRail({
         event.keyCode === 229 ||
         isEditableElement(event.target) ||
         document.querySelector(
-          ".modal-backdrop, .command-popover, .context-menu, .task-inbox-popover",
+          ".configuration-page, .modal-backdrop, .agent-tasks-backdrop, .command-popover, .context-menu, .task-inbox-popover",
         ) ||
         document.getElementById(CONFIG_MENU_ID)
       )

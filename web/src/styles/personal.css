@@ -18,6 +18,11 @@
   .main {
     gap: 0;
     padding-left: 0;
+    border: 0;
+  }
+
+  .sidebar-hidden .body {
+    padding-left: 0;
   }
 
   /* The resizer column is painted like the sidebar with a 1px line on its
@@ -181,7 +186,7 @@
 html {
   --rail-w: 0px;
   /* Upstream's tab bar (TabBar.css), without its bottom line. */
-  --personal-tabbar-h: 44px;
+  --personal-tabbar-h: 43px;
 }
 
 html[data-rail="icons"],
@@ -287,6 +292,45 @@ html[data-rail="labels"] {
   max-width: none;
 }
 
+/* The companion: its chip's buttons (during a call: microphone, hang up)
+   become rows of their own. */
+.action-rail .companion-chip {
+  height: auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  border: 0;
+  background: none;
+}
+
+.action-rail .companion-chip-main {
+  max-width: none;
+}
+
+.action-rail .companion-chip-dot {
+  margin: 0 5px;
+}
+
+.action-rail button.companion-chip-hang-up:not(.config-dropdown *) {
+  background: var(--red);
+  color: #fff;
+}
+
+/* A call's caption line ends before the rail and its switch. */
+.action-rail ~ .companion-strip {
+  margin-right: calc(var(--rail-w) + 32px);
+}
+
+/* Views that cover the window hide upstream's top bar; the rail too. */
+body:has(.inspector-changes-resource.is-review-only:not(.is-hidden)),
+body:has(.file-preview.is-zen) {
+  .action-rail,
+  .action-rail-switch,
+  .session-panel {
+    visibility: hidden;
+  }
+}
+
 /* Group separators; the menu and the labels toggle sit at the bottom. */
 .action-rail button.assistant-entry,
 .action-rail button.command-trigger,
@@ -319,6 +363,7 @@ html[data-rail="labels"] {
   clip-path: inset(50%);
 }
 
+.action-rail .task-inbox-badge,
 .action-rail:not(.is-labels) .tabbar-change-count,
 .action-rail:not(.is-labels) .assistant-entry-running,
 .action-rail:not(.is-labels) .connection-switcher-warning {
