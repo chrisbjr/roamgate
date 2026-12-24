@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
-import type { SessionCardEntry } from "../../server/src/agent/session-card";
+import type { SessionCardEntry } from "./sessionCardTypes";
 import { roamgateLocalStorage, subscribeLocalStorage } from "./browserStorage";
 import { shallowEqual, useStoreSelector } from "./store";
 import type { Pane } from "./types";
@@ -9,12 +9,12 @@ import {
 } from "./useConnectionClient";
 
 // Personal build (`chris` branch): the session panel's data. A card is
-// what a session wrote about itself (server/src/agent/session-card.ts).
+// what a session wrote about itself (sessionCardTypes.ts).
 
 export type {
   SessionCard,
   SessionCardEntry,
-} from "../../server/src/agent/session-card";
+} from "./sessionCardTypes";
 
 export type SessionCardState =
   "needs-you" | "working" | "finished" | "no-summary";

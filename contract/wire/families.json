@@ -147,6 +147,7 @@
       "rpc": [
         "agent_history.",
         "agent_artifacts.",
+        "agent_cards.",
         "agent_commands.",
         "agent_tasks.",
         "agent_task.",

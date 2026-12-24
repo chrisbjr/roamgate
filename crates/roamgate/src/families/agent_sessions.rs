@@ -657,6 +657,7 @@ async fn browser_call(
         "agent_session.get" => handlers.read_summary(&params).await,
         "agent_artifacts.get" => handlers.read_artifacts(&params).await,
         "agent_commands.get" => handlers.read_commands(&params).await,
+        "agent_cards.get" => handlers.read_cards(&params).await,
         "agent_tasks.get" => handlers.read_tasks(&params).await,
         "agent_task.get" => handlers.read_task(&params).await,
         other => {

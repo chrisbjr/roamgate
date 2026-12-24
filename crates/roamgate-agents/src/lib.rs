@@ -39,6 +39,8 @@ pub mod resolver;
 pub mod rewind;
 pub mod seen;
 pub mod session;
+pub mod session_card;
+pub mod session_cards;
 pub mod session_convert;
 pub mod shared;
 pub mod subagent_handover;

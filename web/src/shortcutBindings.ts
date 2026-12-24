@@ -35,7 +35,7 @@ const base = {
   "reviews.inbox": ["Alt+M"],
   "work.board": ["Alt+W"],
   "zen.toggle": ["Ctrl+Alt+Z"],
-  "rail.toggle": ["Ctrl+Alt+R"],
+  "rail.toggle": ["Ctrl+Alt+P"],
   "panes.recent": ["Ctrl+Alt+J"],
   "overlay.toggle": ["Alt+O"],
   "overlay.fullscreen": ["Alt+Shift+O"],

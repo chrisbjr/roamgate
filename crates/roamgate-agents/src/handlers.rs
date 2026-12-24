@@ -26,6 +26,7 @@ use crate::resolver::{
     resolve_agent_session_info,
 };
 use crate::session::SessionFile;
+use crate::session_cards::{CardSources, SessionCards, list_session_cards};
 use crate::subagent_handover::SubagentSnapshot;
 use crate::tail::find_line_from_end;
 use crate::tasks::{
@@ -414,6 +415,8 @@ pub struct AgentSessionHandlers {
     pub now: Arc<dyn Fn() -> f64 + Send + Sync>,
     /// The activity times a remote connection reuses (agent-activity.ts).
     pub remote_activity: RemoteActivity,
+    /// Personal build: the session panel's cards.
+    pub cards: SessionCards,
 }
 
 fn with(mut base: Obj, extra: Obj) -> Value {
@@ -441,6 +444,7 @@ impl AgentSessionHandlers {
             tasks: TaskWatcher::new(files.clone(), now.clone()),
             settled: SettledTimes::default(),
             remote_activity: RemoteActivity::default(),
+            cards: SessionCards::default(),
             herdr,
             files,
             resolver,
@@ -853,6 +857,20 @@ impl AgentSessionHandlers {
         Ok(Value::Object(
             obj! { "artifacts" => aggregates.artifacts, "partial" => partial.then_some(true) },
         ))
+    }
+
+    /// `agent_cards.get` (personal build): the session panel's card for
+    /// each agent pane.
+    pub async fn read_cards(&self, params: &Value) -> Result<Value> {
+        let sources = CardSources {
+            herdr: self.herdr.as_ref(),
+            files: self.files.as_ref(),
+            resolver: &self.resolver,
+            now: (self.now)(),
+        };
+        list_session_cards(&self.cards, &sources, params)
+            .await
+            .map_err(HandlerError::new)
     }
 
     /// `agent_tasks.get`.
