@@ -43,7 +43,7 @@ const LATE_SHORTCUT_IDS: ShortcutId[] = [
   "annotations.copy",
   "annotations.prefill",
   "panes.search",
-  "plugin.herdrFloat.toggle",
+  "overlay.toggle",
   "terminal.ctrlEnter",
   "pane.moveLeft",
   "pane.moveRight",
@@ -55,7 +55,54 @@ const LATE_SHORTCUT_IDS: ShortcutId[] = [
   "rail.toggle",
   "terminal.jumpToEnd",
   "terminal.jumpToStart",
+  "review.toggle",
+  "reviews.list",
+  "pane.tasks",
+  "overlay.fullscreen",
+  "activity.open",
+  "reviews.inbox",
+  "work.board",
+  "companion.ask",
+  "usage.open",
+  "subagent.previous",
+  "subagent.next",
+  "subagent.parent",
+  "subagent.tree",
+  "files.split",
+  "files.splitFocus",
+  "files.definition",
+  "files.definitionBeside",
+  "files.references",
+  "files.hover",
+  "files.symbols",
+  "files.back",
+  "files.forward",
+  "files.find",
+  "files.tree",
+  "files.previousTab",
+  "files.nextTab",
+  "files.closeTab",
+  "files.source",
+  "files.review",
+  "files.reviewed",
 ];
+/** Actions renamed since presets could be saved: old id -> new id. */
+const RENAMED_SHORTCUT_IDS: Record<string, ShortcutId> = {
+  // Herdr Float's popup became Roamgate's own overlay tab.
+  "plugin.herdrFloat.toggle": "overlay.toggle",
+};
+function migrateShortcutIds(
+  bindings: Record<string, unknown>,
+): Record<string, unknown> {
+  const migrated = { ...bindings };
+  for (const [from, to] of Object.entries(RENAMED_SHORTCUT_IDS)) {
+    if (!Object.prototype.hasOwnProperty.call(migrated, from)) continue;
+    if (!Object.prototype.hasOwnProperty.call(migrated, to))
+      migrated[to] = migrated[from];
+    delete migrated[from];
+  }
+  return migrated;
+}
 export function validateShortcutPreset(value: unknown): ShortcutPreset {
   if (!value || typeof value !== "object")
     throw new Error("Invalid shortcut preset.");
@@ -78,22 +125,21 @@ export function validateShortcutPreset(value: unknown): ShortcutPreset {
     Array.isArray(input.bindings)
   )
     throw new Error("Missing shortcut bindings.");
+  const stored = migrateShortcutIds(input.bindings);
   if (
-    Object.keys(input.bindings).some(
-      (id) => !SHORTCUT_IDS.includes(id as ShortcutId),
-    )
+    Object.keys(stored).some((id) => !SHORTCUT_IDS.includes(id as ShortcutId))
   )
     throw new Error("This preset contains unknown actions.");
   const bindings = defaultShortcutBindings(input.base);
   for (const id of SHORTCUT_IDS) {
-    if (Object.prototype.hasOwnProperty.call(input.bindings, id))
-      bindings[id] = validateShortcutKeys(id, input.bindings[id]);
+    if (Object.prototype.hasOwnProperty.call(stored, id))
+      bindings[id] = validateShortcutKeys(id, stored[id]);
   }
   // Presets saved before an action existed keep their explicit assignments.
   // Only add default keys for the newer action that do not conflict with them,
   // so a stored preset stays loadable instead of being discarded.
   for (const id of LATE_SHORTCUT_IDS) {
-    if (Object.prototype.hasOwnProperty.call(input.bindings, id)) continue;
+    if (Object.prototype.hasOwnProperty.call(stored, id)) continue;
     bindings[id] = bindings[id].filter(
       (key) => shortcutConflicts(id, [key], bindings).length === 0,
     );
@@ -477,6 +523,57 @@ export function updateShortcut(id: ShortcutId, keys: string[]) {
     ),
   });
 }
+/**
+ * Gives `id` these keys. `take`: the actions already holding one of them
+ * (shortcutConflicts) lose it, in the same save; else such a conflict is
+ * refused, as updateShortcut does.
+ */
+export function rebindShortcut(
+  id: ShortcutId,
+  keys: string[],
+  take = false,
+): void {
+  const { preset } = getShortcutSnapshot();
+  const normalized = validateShortcutKeys(id, keys);
+  const bindings = { ...preset.bindings, [id]: normalized };
+  if (take)
+    for (const other of shortcutConflicts(id, normalized, bindings))
+      bindings[other] = bindings[other].filter(
+        (key) => !normalized.includes(key),
+      );
+  replaceShortcutBindings(bindings);
+}
+
+/** The action's keys back to its platform's default ones. */
+export function resetShortcut(id: ShortcutId): void {
+  const { preset } = getShortcutSnapshot();
+  rebindShortcut(id, defaultShortcutBindings(preset.base)[id]);
+}
+
+/**
+ * Every action back to the platform's defaults: the automatic preset
+ * again. A custom preset stays saved (Preferences), to go back to.
+ */
+export function resetAllShortcuts(): void {
+  selectShortcutPreset("auto");
+}
+
+/** The active preset with these bindings (a custom one made if needed). */
+function replaceShortcutBindings(bindings: ShortcutBindings) {
+  const { preferences, preset } = getShortcutSnapshot();
+  const updated = validateShortcutPreset({ ...preset, bindings });
+  if (!preferences.presets.some((item) => item.id === preset.id)) {
+    saveShortcutPreset(`${preset.name} custom`, updated);
+    return;
+  }
+  save({
+    ...preferences,
+    presets: preferences.presets.map((item) =>
+      item.id === preset.id ? updated : item,
+    ),
+  });
+}
+
 export function deleteShortcutPreset(id: string) {
   const { preferences } = getShortcutSnapshot();
   save({

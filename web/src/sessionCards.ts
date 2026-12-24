@@ -17,10 +17,7 @@ export type {
 } from "../../server/src/agent/session-card";
 
 export type SessionCardState =
-  | "needs-you"
-  | "working"
-  | "finished"
-  | "no-summary";
+  "needs-you" | "working" | "finished" | "no-summary";
 
 export const SESSION_CARD_STATE_LABEL: Record<SessionCardState, string> = {
   "needs-you": "Needs you",

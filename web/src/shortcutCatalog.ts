@@ -1,4 +1,6 @@
 import { SHORTCUT_NUMBERS, type ShortcutId } from "./shortcutBindings";
+/** The cheat sheet's group of the Files viewer's shortcuts. */
+export const FILES_VIEWER_GROUP = "Files viewer";
 export type ShortcutDescription = {
   id: ShortcutId;
   label: string;
@@ -10,15 +12,85 @@ const descriptions: [ShortcutId, string, string][] = [
   ["sidebar.toggle", "Toggle the desktop sidebar", "Global"],
   ["inspector.toggle", "Toggle the Workspace Inspector", "Global"],
   ["inspector.expand", "Expand or restore the Inspector on desktop", "Global"],
-  ["annotations.toggle", "Toggle Annotations", "Global"],
+  ["annotations.toggle", "Toggle the workspace's threads", "Global"],
+  ["review.toggle", "Open or close the review of this branch", "Global"],
+  [
+    "reviews.list",
+    "Local reviews: the workspace's reviews in progress, in the Reviews tab",
+    "Global",
+  ],
   ["assistant.toggle", "Toggle Ranger", "Global"],
+  ["companion.call", "Call the voice companion", "Global"],
+  ["companion.ask", "Ask the companion in writing, without a call", "Global"],
+  ["activity.open", "Open or close the activity timeline", "Global"],
+  ["usage.open", "Open or close the accounts' Usage view", "Global"],
+  ["reviews.inbox", "Open or close the inspector's Reviews tab", "Global"],
+  ["work.board", "Open or close the inspector's Work tab", "Global"],
   ["zen.toggle", "Toggle Zen mode on desktop", "Global"],
   ["rail.toggle", "Hide or show the desktop action rail", "Global"],
   ["panes.recent", "Open the recent pane switcher", "Global"],
-  ["plugin.herdrFloat.toggle", "Toggle the Herdr Float popup shell", "Global"],
+  ["overlay.toggle", "Show or hide this Space's overlay tab", "Global"],
+  ["overlay.fullscreen", "Toggle overlay fullscreen", "Global"],
   ["panes.search", "Search panes in the pane switcher", "Global"],
   ["workspaces.open", "Open Workspaces", "Global"],
   ["files.toggle", "Toggle File Explorer", "Global"],
+  [
+    "files.split",
+    "Split the Files view: the file beside itself, or one side again",
+    FILES_VIEWER_GROUP,
+  ],
+  [
+    "files.splitFocus",
+    "Focus the Files view's other side, when split",
+    FILES_VIEWER_GROUP,
+  ],
+  [
+    "files.definition",
+    "Go to the definition of the name at the cursor",
+    FILES_VIEWER_GROUP,
+  ],
+  [
+    "files.definitionBeside",
+    "Open the definition on the split's other side",
+    FILES_VIEWER_GROUP,
+  ],
+  [
+    "files.references",
+    "List the references to the name at the cursor",
+    FILES_VIEWER_GROUP,
+  ],
+  [
+    "files.hover",
+    "Show the type and docs of the name at the cursor",
+    FILES_VIEWER_GROUP,
+  ],
+  ["files.symbols", "Search the project's symbols", FILES_VIEWER_GROUP],
+  ["files.back", "Back to the place you jumped from", FILES_VIEWER_GROUP],
+  ["files.forward", "Forward to the place you jumped to", FILES_VIEWER_GROUP],
+  ["files.find", "Find a file: the file tree's search", FILES_VIEWER_GROUP],
+  ["files.tree", "Focus the file tree", FILES_VIEWER_GROUP],
+  ["files.previousTab", "Previous file tab", FILES_VIEWER_GROUP],
+  ["files.nextTab", "Next file tab", FILES_VIEWER_GROUP],
+  [
+    "files.closeTab",
+    "Close the file's tab (split: the focused side)",
+    FILES_VIEWER_GROUP,
+  ],
+  [
+    "files.source",
+    "Show the file's source or rendered (the Source switch)",
+    FILES_VIEWER_GROUP,
+  ],
+  [
+    "files.review",
+    "Show the file in its checkout's code review, at the line",
+    FILES_VIEWER_GROUP,
+  ],
+  [
+    "files.reviewed",
+    "Mark the file reviewed, or not (the Reviewed tick)",
+    FILES_VIEWER_GROUP,
+  ],
   ["diff.toggle", "Toggle Diff Viewer", "Global"],
   ["tab.create", "Create a tab", "Tabs & panes"],
   ["tab.close", "Close the active pane or its single-pane tab", "Tabs & panes"],
@@ -40,6 +112,19 @@ const descriptions: [ShortcutId, string, string][] = [
     "Show the active agent pane as a chat or as its terminal",
     "Tabs & panes",
   ],
+  [
+    "pane.tasks",
+    "Show what the active Claude pane runs in the background",
+    "Tabs & panes",
+  ],
+  [
+    "subagent.previous",
+    "Show the chat's previous subagent (or the session)",
+    "Agent chat",
+  ],
+  ["subagent.next", "Show the chat's next subagent", "Agent chat"],
+  ["subagent.parent", "Back from a subagent to its session", "Agent chat"],
+  ["subagent.tree", "Open or close the chat's subagents tree", "Agent chat"],
   ...SHORTCUT_NUMBERS.map((n): [ShortcutId, string, string] => [
     `tab.${n}`,
     `Switch to tab ${n}`,
@@ -83,10 +168,10 @@ const descriptions: [ShortcutId, string, string][] = [
   ["preview.search", "Search the raw file preview or diff", "Preview & review"],
   ["preview.selectAll", "Select all in the file preview", "Preview & review"],
   ["annotation.submit", "Add a review comment", "Preview & review"],
-  ["annotations.copy", "Copy review feedback", "Preview & review"],
+  ["annotations.copy", "Copy the comments to send", "Preview & review"],
   [
     "annotations.prefill",
-    "Pre-fill agent with review feedback",
+    "Pre-fill agent with the comments to send",
     "Preview & review",
   ],
 ];

@@ -1,6 +1,8 @@
 /// <reference types="bun-types" />
 
 import { describe, expect, test } from "bun:test";
+import { displayedActionGroups } from "./ActionList";
+import { ACTIVITY_ENTRY, activityViewForSearch } from "../activityTimelineOpen";
 import {
   commandFilter,
   commandNumberedActions,
@@ -18,6 +20,31 @@ describe("command combobox search helpers", () => {
     );
   });
 
+  test("top results prefer command names and break ties in favor of safe actions", () => {
+    const groups = [
+      {
+        heading: "Workspaces",
+        actions: [
+          {
+            key: "activity",
+            title: "Activity",
+            detail: "Timeline by workspace",
+          },
+          { key: "close", title: "Close workspace", danger: true },
+          { key: "create", title: "Create workspace" },
+          { key: "rename", title: "Rename workspace" },
+        ],
+      },
+    ];
+    const results = (query: string) =>
+      displayedActionGroups(groups, query)[0].actions.map(
+        (action) => action.key,
+      );
+    expect(results("workspace")).toEqual(["create", "rename", "close"]);
+    expect(results("close workspace")[0]).toBe("close");
+    expect(results("timeline")[0]).toBe("activity");
+  });
+
   test("uses keywords to rank synonym searches", () => {
     const workspaceScore = commandFilter(
       "Create workspace Open a new Herdr workspace",
@@ -29,6 +56,28 @@ describe("command combobox search helpers", () => {
     ]);
     expect(workspaceScore).toBeGreaterThan(tabScore);
     expect(workspaceScore).toBeGreaterThan(0);
+  });
+
+  test("finds the one Activity entry by its words, the hours included", () => {
+    const value = `${ACTIVITY_ENTRY.title} ${ACTIVITY_ENTRY.detail}`;
+    const keywords = ACTIVITY_ENTRY.keywords;
+    for (const search of [
+      "activity",
+      "timeline",
+      "report",
+      "hours",
+      "reporter",
+    ])
+      expect(commandFilter(value, search, keywords)).toBeGreaterThan(0);
+    // "Hours" is no entry of its own: searching for it opens Activity on
+    // its Hours tab, anything else on the timeline.
+    expect(activityViewForSearch("hours")).toBe("hours");
+    expect(activityViewForSearch("hou")).toBe("hours");
+    expect(activityViewForSearch("timesheet")).toBe("hours");
+    expect(activityViewForSearch("activity")).toBe("timeline");
+    expect(activityViewForSearch("timeline")).toBe("timeline");
+    expect(activityViewForSearch("")).toBe("timeline");
+    expect(activityViewForSearch("h")).toBe("timeline");
   });
 
   test("detects direct file path queries without treating words as paths", () => {

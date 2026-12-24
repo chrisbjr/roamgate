@@ -39,11 +39,10 @@ test("workspaces share one lockfile and root development tooling", () => {
 
 test("development bridge and Vite proxies stay off the production port", async () => {
   const requireRoot = createRequire(new URL("package.json", root));
-  const { scripts } = requireRoot("./server/package.json");
-  expect(scripts.dev).toBe(
-    "NODE_ENV=development HOST=127.0.0.1 PORT=8788 bun run --hot src/index.ts",
+  const { scripts } = requireRoot("./package.json");
+  expect(scripts["dev:server"]).toBe(
+    "NODE_ENV=development HOST=127.0.0.1 PORT=8788 cargo run -p roamgate --",
   );
-  expect(scripts.start).toBe("bun run src/index.ts");
 
   const { default: config } = await import("../web/vite.config");
   for (const path of ["/api", "/ws", "/login"]) {
@@ -58,8 +57,14 @@ test("CI keeps the complete non-browser validation gate", () => {
   const workflow = Bun.YAML.parse(
     readFileSync(new URL(".github/workflows/ci.yml", root), "utf8"),
   ) as {
+    on: { pull_request: { "paths-ignore": string[] } };
     jobs: Record<string, { if?: string; steps: { run?: string }[] }>;
   };
+  expect(workflow.on.pull_request["paths-ignore"]).toEqual([
+    "crates/**/*.rs",
+    "parity/**/*.rs",
+    "xtask/**/*.rs",
+  ]);
   const requireRoot = createRequire(new URL("package.json", root));
   const { scripts } = requireRoot("./package.json");
   expect(scripts.test).toBe("bun test");
@@ -81,7 +86,10 @@ test("CI keeps the complete non-browser validation gate", () => {
     "bun run typecheck",
     "bun run typecheck:bun",
     "bun run build:site",
+    // The tests in an empty temporary directory, left empty.
+    'mkdir -p "$RUNNER_TEMP/tests-tmp"\necho "TMPDIR=$RUNNER_TEMP/tests-tmp" >> "$GITHUB_ENV"\n',
     "bun run test:quick",
+    'bash scripts/check-temp-clean.sh "$TMPDIR"',
   ]);
 });
 
@@ -93,16 +101,24 @@ test("CI and release jobs install once from the workspace root", () => {
       jobs: Record<
         string,
         {
+          uses?: string;
           steps: { run?: string; "working-directory"?: string }[];
         }
       >;
     };
     for (const [name, job] of Object.entries(workflow.jobs)) {
+      // A reusable workflow's call: rust-checks.yml is checked on its own.
+      if (job.uses) continue;
       const installs = job.steps.filter((step) =>
         step.run?.includes("bun install"),
       );
+      // Jobs without Bun: the release's publish, its target list and the
+      // runs of its packages.
+      const withoutBun =
+        name === "publish" ||
+        (file === "release.yml" && (name === "targets" || name === "check"));
       expect(installs).toEqual(
-        name === "publish" ? [] : [{ run: "bun install --frozen-lockfile" }],
+        withoutBun ? [] : [{ run: "bun install --frozen-lockfile" }],
       );
     }
   }
@@ -112,7 +128,7 @@ test("all workflows use the pinned Bun runtime and matching types", () => {
   const manifest = JSON.parse(
     readFileSync(new URL("package.json", root), "utf8"),
   );
-  const version = "1.4.4";
+  const version = "1.5.0";
   expect(manifest.packageManager).toBe(`bun@${version}`);
   expect(manifest.engines.bun).toBe(`>=${version}`);
   expect(manifest.devDependencies["bun-types"]).toBe(version);

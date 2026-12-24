@@ -1,6 +1,17 @@
-import { MobileBottomBar } from "./components/MobileBottomBar";
+import {
+  readWorkspaceSheetAll,
+  saveWorkspaceSheetAll,
+} from "./workspaceSheetView";
+import { useLimitPausesSync } from "./limitPauses";
+import {
+  MobileBottomBar,
+  mobileBottomBarHidden,
+} from "./components/MobileBottomBar";
+import { withWaitsOn } from "./needsYou";
+import { usePaneJumpLanding } from "./paneJumpLanding";
 import { useMarkAgentsSeen } from "./agentSeen";
-import { createPortal } from "react-dom";
+import { useActivityPresence } from "./useActivityPresence";
+import { createPortal, flushSync } from "react-dom";
 import { bridge } from "./api";
 import {
   listenForTaskNotificationActivation,
@@ -10,7 +21,24 @@ import {
   type RangerTaskNotificationTarget,
 } from "./taskNotifications";
 import type { TaskInboxTarget } from "../../shared/taskInbox";
+import type {
+  ReviewHead,
+  ReviewSnapshot,
+  ReviewThread,
+} from "../../shared/review";
 import { useReviewAnnotationDraft } from "./useReviewAnnotationDraft";
+import { useHeldFeedback } from "./useHeldFeedback";
+import { pendingFeedback } from "./feedbackPending";
+import {
+  feedbackThreadsTrailer,
+  migrateFeedback,
+  paneChat,
+  workspaceFeedback,
+  addFeedbackImage,
+  writeFeedback,
+  type FeedbackCapture,
+  type FeedbackPlace,
+} from "./workspaceFeedback";
 import {
   annotationDraftStorageKey,
   compileReviewFeedback,
@@ -25,12 +53,69 @@ import {
   type ReviewAnnotation,
 } from "./annotations";
 import { roamgateLocalStorage, subscribeLocalStorage } from "./browserStorage";
+import { askCompanion, callCompanion } from "./companionCallOpen";
+import {
+  ACTIVITY_INSPECTOR_EVENT,
+  type ActivityInspectorRequest,
+  handleActivityShortcut,
+  openActivityTimeline,
+} from "./activityTimelineOpen";
+import { handleUsageShortcut } from "./usageViewOpen";
+import { UsageChip } from "./components/UsageChip";
+import {
+  listenForBoardRequests,
+  type BoardInspectorRequest,
+  handleMrReviewsShortcut,
+  onMrFileOpen,
+  openLocalReviews,
+  openMrEffort,
+  openMrReviews,
+  takeBoardOpen,
+  takeMrFileOpen,
+  toggleLocalReviews,
+} from "./mrReviewsOpen";
+import {
+  handleWorkShortcut,
+  openWork,
+  WORK_FOLLOW_EVENT,
+  type WorkFollow,
+  WORKSPACES_OPEN_EVENT,
+  watchWorkHash,
+} from "./workOpen";
+import { workSwitchLine, workWorkspaceOf } from "./workSwitcher";
+import { watchReviewHash } from "./reviewOpenAt";
+import { latestWorkBoard } from "./work";
+import { useWorkBadge, workBadgeTitle } from "./workBadge";
+import {
+  CompanionChip,
+  CompanionStrip,
+  useCompanionCallOpen,
+} from "./components/CompanionChip";
+import { voiceFronting } from "./voiceFrontFlag";
 import { passwordManagerIgnore } from "./passwordManagerIgnore";
+import {
+  getReviewSummary,
+  rememberReviewSnapshot,
+  reviewCall,
+  loadedReviewConnections,
+  loadReviews,
+  startReviewClient,
+  useReviewSnapshots,
+  useReviewState,
+} from "./review";
+import {
+  livePins,
+  pinHolds,
+  readReviewMemory,
+  reviewPinKey as makeReviewPinKey,
+  withLatest,
+  writeReviewMemory,
+} from "./reviewPins";
+import { takeVoiceArrival } from "./voiceArrival";
 import { LAYOUT_CHANGE_EVENT, useLayoutPreferences } from "./layoutPreferences";
 import { useSystemBack } from "./systemBack";
 import {
-  dismissFrontendFreshnessNotice,
-  frontendFreshnessNotice,
+  frontendFreshnessState,
   reloadForNewerBuild,
   startFrontendFreshness,
   subscribeFrontendFreshness,
@@ -38,32 +123,60 @@ import {
 import {
   defaultPaneView,
   paneView,
+  setPaneView,
+  storedPaneView,
   togglePaneView,
   usePaneView,
 } from "./paneView";
+import { agentChatSnapshot, useAgentChat } from "./agentChat";
+import { modeView, paneShownView } from "./agentChatOwnership";
 import {
+  ModeSwitchDialog,
+  offerModeSwitch,
+} from "./components/ModeSwitchDialog";
+import {
+  shortcutLabel,
   shortcutMatches,
   shortcutTitle,
   useShortcutPreferences,
 } from "./shortcutPreferences";
+import { OVERLAY_TAB_DEFAULT_LABEL, overlayTabOf } from "./overlayTabs";
+import { OverlayTabFrame } from "./components/OverlayTab";
+import { NodeHomeStatus } from "./components/NodeHomeStatus";
+import { requestOverlayFullscreenToggle } from "./overlayGeometry";
 import { SHORTCUT_NUMBERS } from "./shortcutBindings";
 import { activeTerminalInput, blurActiveInput } from "./activeTerminalInput";
+import { focusShownOverlay, overlayPaneInput } from "./overlayFocus";
+import { reviewKeyRoute } from "./reviewKeys";
+import { appKeyInMessageBox } from "./messageBoxKeys";
 import {
+  Activity,
   CheckCircle2,
+  ChevronDown,
+  Focus,
+  Keyboard,
+  PanelLeft,
   CircleAlert,
-  Command,
+  ClipboardList,
   Compass,
   FileDiff,
   FolderTree,
   GitGraph,
   Inbox,
+  GitPullRequest,
+  GitPullRequestArrow,
+  History,
   Info,
+  ListTree,
   LoaderCircle,
   MessageSquareText,
   MessagesSquare,
   Minimize2,
   PanelTop,
+  PictureInPicture2,
   Search,
+  Settings,
+  SquarePlus,
   SquareTerminal,
 } from "lucide-react";
 import {
@@ -77,7 +190,10 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { ITheme } from "@xterm/xterm";
-import packageJson from "../package.json";
+import { ActivityPanel } from "./components/ActivityPanel";
+import { WorkspaceNavigation } from "./components/WorkspaceNavigation";
+import { VIEW_TABS } from "./components/workspaceViews";
+import { workspaceDisplayName } from "./workspaceTreeBadges";
 import {
   type AccentColor,
   normalizeAccentColor,
@@ -97,17 +213,33 @@ import {
   type ThemePreference,
 } from "./appearance";
 import { AgentIcon } from "./components/AgentIcon";
+import {
+  PaneJumpStatusDot,
+  PaneJumpStatusLabel,
+  usePaneJumpBackground,
+} from "./components/PaneJumpAgentStatus";
 import { agentStateKind, paneHasAgentHistory } from "./components/agentSession";
 import { CloseButton } from "./components/CloseButton";
 import { Toast } from "./components/Toast";
-import { focusIfUnchanged } from "./components/dialogFocus";
-import { CommandCombobox } from "./components/CommandCombobox";
+import { lastChangesRepo } from "./changesRepo";
+import {
+  focusIfUnchanged,
+  focusReturnTarget,
+  holdFocus,
+} from "./components/dialogFocus";
+import {
+  COMMAND_MENU_OPENING,
+  CommandCombobox,
+} from "./components/CommandCombobox";
+import { CONFIG_MENU_ID, ConfigMenu } from "./components/ConfigMenu";
+import { openConfiguration } from "./configurationOpen";
+import { ZenIsland } from "./components/ZenIsland";
 import {
   Popover,
   PopoverAnchor,
   PopoverTrigger,
 } from "./components/ui/popover";
-import { CONFIG_MENU_ID, ConfigMenu } from "./components/ConfigMenu";
+import type { ConfigurationSection } from "./components/ConfigurationPage";
 import { ConnectionSwitcher } from "./components/ConnectionSwitcher";
 import {
   type ActiveDiffSelection,
@@ -122,26 +254,40 @@ import {
 } from "./components/fileExplorerResources";
 import { type ActiveFilePreviewSelection } from "./components/FilePreviewContent";
 import { AnnotationPanel } from "./components/AnnotationPanel";
+import { WorkspaceConversations } from "./components/FileThreads";
+import { FileLinksContext, type FileLinks } from "./components/ReviewNoteBody";
+import { onFileLinkOpen } from "./fileLinkOpen";
+import { fileLinkAt } from "./reviewFileLinks";
 import {
   assistantActionExecuting,
+  onAssistantOpenRequest,
   onAssistantShow,
   useAssistantState,
 } from "./assistant";
 
 import type { AssistantSource } from "../../shared/assistant";
+import { isConversationAgent } from "../../shared/agentChat";
 import { GlobalTooltip } from "./components/GlobalTooltip";
 import "./components/MobileTabSheet.css";
-import "./components/CreateWorkspaceDialog.css";
-import { requestClosePane, requestCloseTab, TabBar } from "./components/TabBar";
+import {
+  requestClosePane,
+  requestCloseTab,
+  TabBar,
+  tabName,
+} from "./components/TabBar";
 import { ActionRail } from "./components/personal/ActionRail";
 import { SessionPanelButton } from "./components/personal/SessionPanelButton";
 import { useSessionPanelOpen } from "./sessionCards";
 import type { TerminalWorkspaceFileRequest } from "./components/TerminalView";
+import type { ChangesGoTo } from "./components/WorkspaceInspectorHost";
+import { SearchHighlight } from "./components/SearchHighlight";
+import { WorkspaceSearchField } from "./components/WorkspaceSearchField";
 import { WorkspaceTree } from "./components/WorkspaceTree";
+import { CreateWorkspaceDialog } from "./components/CreateWorkspaceDialog";
 import { inspectorWasShown, rememberInspectorShown } from "./inspectorShown";
 import { AGENT_LIST_SCOPE_STORAGE_KEY } from "./workspaceAgentLayout";
 import { isIosDevice } from "./downloadFile";
-import { lazyWithReload } from "./lazyWithReload";
+import { lazyWithReload, preloadableLazy } from "./lazyWithReload";
 import {
   LEGACY_MOBILE_TERMINAL_SHORTCUTS_STORAGE_KEY,
   MOBILE_TERMINAL_SHORTCUTS_STORAGE_KEY,
@@ -166,12 +312,30 @@ import {
 } from "./terminalThemes";
 import {
   activePaneIdForSnapshot,
+  overlayActivePaneId,
   type PaneJumpEntry,
   paneJumpConnectionTarget,
+  paneJumpDefaultIndex,
   paneJumpEntries,
+  paneJumpLocation,
+  type PaneJumpRoundTrip,
+  type PaneJumpScope,
   paneJumpTargetId,
   paneSearchEntries,
+  paneSearchHighlights,
   serverPaneSearchEntries,
+  serverSessionPaneEntries,
+  needsYouFirst,
+  NEEDS_YOU_QUERY,
+  otherConnectionLabel,
+  parseWorkspaceHistory,
+  parseWorkspaceVisitTimes,
+  type PointerPosition,
+  pointerLeftOrigin,
+  recordWorkspaceVisit,
+  recordWorkspaceVisitTime,
+  workspaceHistoryKey,
+  type WorkspaceVisitTimes,
 } from "./paneJump";
 import { sortAgentPanes } from "./agentOrder";
 import { markAgentOpened } from "./agentRecency";
@@ -179,6 +343,13 @@ import {
   openServerSession,
   useAllServerAgentSessions,
 } from "./useAllServerAgentSessions";
+import { usePaneJumpScope } from "./paneJumpScope";
+import {
+  type PaneScope,
+  PaneScopeContext,
+  scopedPaneState,
+  usePaneScope,
+} from "./paneScope";
 import { useConnectionSessions } from "./components/useConnectionSessions";
 import {
   type Notice,
@@ -193,7 +364,6 @@ import {
   type WorktreeRemovedTarget,
 } from "./store";
 import { paneShortcutAction } from "./paneShortcuts";
-import { pluginActionShortcut } from "./pluginActionShortcuts";
 import {
   adjacentTabId,
   closeShortcutTarget,
@@ -207,15 +377,16 @@ import {
   appendToPaneComposerDraft,
   terminalComposerDraftKey,
 } from "./terminalComposer";
+import { sendTerminalComposerText } from "./terminalComposerSend";
 import { terminalMountKey } from "./terminalConnection";
 import type { FileExplorerEntry, GitDiffEntry, Pane } from "./types";
 import {
   connectionClientScopeKey,
   useConnectionClient,
 } from "./useConnectionClient";
-import { agentClass } from "./utils";
 import {
   INSPECTOR_MIN_BOTTOM,
+  INSPECTOR_DOCK_WIDTH,
   INSPECTOR_MIN_RIGHT,
   type InspectorDock,
   type InspectorView,
@@ -223,7 +394,13 @@ import {
   isWorkspaceInspectorShortcut,
   preferencesStorageKey,
   readInspectorPreferences,
+  keptFilePath,
   readResourceFileSelection,
+  readResourceFileTabs,
+  pinResourceFileTab,
+  renameResourceFileTab,
+  writeResourceFileTabs,
+  pathInRepository,
   relativePathWithinCheckout,
   resolveWorkspaceForScope,
   resourceOwnerKey,
@@ -246,31 +423,57 @@ import "./styles/layout/toast.css";
 import "./styles/layout/mobile-nav.css";
 import "./components/AssistantPanel.css";
 import "./components/markdown.css";
+import "./styles/layout/flat.css";
 import "./styles/personal.css";
 
-const CreateWorkspaceDialog = lazyWithReload("create-workspace", () =>
-  import("./components/CreateWorkspaceDialog").then((module) => ({
-    default: module.CreateWorkspaceDialog,
-  })),
-);
 const MobileTabSheet = lazyWithReload("mobile-tabs", () =>
   import("./components/MobileTabSheet").then((module) => ({
     default: module.MobileTabSheet,
   })),
+);
+// Dictate on the focused box: loaded after the page, out of its first bundle.
+const FieldDictation = lazyWithReload(
+  "field-dictation",
+  () => import("./components/FieldDictation"),
 );
 const AssistantPanel = lazyWithReload("assistant", () =>
   import("./components/AssistantPanel").then((module) => ({
     default: module.AssistantPanel,
   })),
 );
-const TaskInboxPopover = lazyWithReload("task-inbox", () =>
+const TaskInbox = lazyWithReload("task-inbox", () =>
   import("./components/TaskInboxPopover").then((module) => ({
-    default: module.TaskInboxPopover,
+    default: module.TaskInbox,
   })),
 );
 
+const ConfigurationPage = lazyWithReload("configuration", () =>
+  import("./components/ConfigurationPage").then((module) => ({
+    default: module.ConfigurationPage,
+  })),
+);
+
+/** The review pinned to each workspace's Changes. */
+const CHANGES_PINS_KEY = "reviewChangesPins";
+
+/** After the page shows: the review's code is fetched then. */
+const REVIEW_PRELOAD_DELAY_MS = 3000;
+/** How long the review toggle waits for a large review's diff to draw. */
+const REVIEW_DRAWN_WAIT_MS = 60_000;
+
+/** The review's code, the comments' highlighter included, loading ahead. */
+function preloadReviewCode() {
+  void import("./reviewOpen").catch(() => {});
+  void import("./changesReviewOpen").catch(() => {});
+  // Changes itself: a review shown first waits on no download.
+  void import("./components/WorkspaceInspectorHost").catch(() => {});
+  void import("./components/syntaxHighlighting")
+    .then(({ preloadSyntaxHighlighter }) => preloadSyntaxHighlighter())
+    .catch(() => {});
+}
+
 const ShortcutCheatSheet = lazyWithReload("shortcut-cheatsheet", () =>
-  import("./components/ShortcutLookupDialog").then((module) => ({
+  import("./components/KeyboardShortcutSettings").then((module) => ({
     default: module.ShortcutCheatSheet,
   })),
 );
@@ -280,11 +483,39 @@ const SessionPanel = lazyWithReload("session-panel", () =>
     default: module.SessionPanel,
   })),
 );
-const WorkspaceInspectorHost = lazyWithReload("workspace-inspector", () =>
+const WorkspaceInspectorHost = preloadableLazy("workspace-inspector", () =>
   import("./components/WorkspaceInspectorHost").then((module) => ({
     default: module.WorkspaceInspectorHost,
   })),
 );
+
+/**
+ * The inspector and its board loaded ahead, while the page starts (a
+ * notification's item): the board shows once the workspaces are read,
+ * without waiting for its code then.
+ */
+let inspectorBoardLoading: Promise<void> | null = null;
+function preloadInspectorBoard() {
+  inspectorBoardLoading ??= WorkspaceInspectorHost.preload()
+    .then(() => import("./components/WorkspaceInspectorHost"))
+    .then((module) => module.preloadInspectorBoard())
+    .catch(() => {});
+}
+
+/** The review toggle's request: where Changes goes, or `close` to leave. */
+type ReviewToggleGoTo = Pick<
+  ChangesGoTo,
+  "path" | "line" | "root" | "commit"
+> & {
+  scope?: "working" | "branch-main";
+  /** This review, shown as the toggle shows one (a review picked). */
+  sessionId?: string;
+  /**
+   * Close the review (`:q`, Esc in Changes): back to what the inspector
+   * showed when the toggle showed it, else nothing.
+   */
+  close?: boolean;
+};
 
 const MIN_SIDEBAR = 180;
 const MAX_SIDEBAR = 560;
@@ -296,6 +527,11 @@ const TERMINAL_FONT_SCALE_KEY = "terminalFontScale";
 const TERMINAL_FONT_FAMILY_KEY = "terminalFontFamily";
 const ZEN_MODE_KEY = "zenMode";
 const BLACK_BACKGROUND_KEY = "blackBackground";
+// Agent chats show their saved history at once after a reload: read it early,
+// outside the first bundle.
+const agentHistoryCache = import("./agentHistoryCache");
+void agentHistoryCache.then((cache) => cache.loadAgentHistoryCache());
+
 const LazyTerminalView = lazyWithReload("terminal-view", () =>
   import("./components/TerminalView").then((module) => ({
     default: module.TerminalView,
@@ -391,21 +627,30 @@ function TerminalLoadingFallback({
 }
 
 function TerminalView(props: TerminalViewProps) {
+  const scope = usePaneScope();
   // A pane that opens as a chat never says it loads a terminal; nor does one
   // not known yet, which may be one when agents open as a chat.
   const chat = useStoreSelector((state) => {
-    if (state.panes.length === 0) return defaultPaneView() === "chat";
+    const scoped = scopedPaneState(state, scope);
+    if (scoped.panes.length === 0) return defaultPaneView() === "chat";
     const selected =
-      state.selectedPaneId &&
-      state.layout?.panes.some((p) => p.pane_id === state.selectedPaneId)
-        ? state.selectedPaneId
+      scoped.selectedPaneId &&
+      scoped.layout?.panes.some((p) => p.pane_id === scoped.selectedPaneId)
+        ? scoped.selectedPaneId
         : null;
     const paneId =
-      props.paneId ?? selected ?? state.layout?.focused_pane_id ?? null;
-    const pane = state.panes.find((p) => p.pane_id === paneId);
+      props.paneId ?? selected ?? scoped.layout?.focused_pane_id ?? null;
+    const pane = scoped.panes.find((p) => p.pane_id === paneId);
+    if (!paneHasAgentHistory(pane)) return false;
+    // A Claude pane shows its mode's view, the last one seen until known.
     return (
-      paneHasAgentHistory(pane) &&
-      paneView(state.activeConnectionId, pane.pane_id) === "chat"
+      paneShownView({
+        agent: true,
+        claude: isConversationAgent(pane.agent),
+        chat: agentChatSnapshot(state.activeConnectionId, pane.pane_id),
+        stored: storedPaneView(state.activeConnectionId, pane.pane_id),
+        chosen: paneView(state.activeConnectionId, pane.pane_id),
+      }).view === "chat"
     );
   });
   return (
@@ -454,15 +699,18 @@ function ToastMark({
 
 export type Theme = ThemePreference;
 type MobileView =
-  | "workspaces"
-  | "session"
-  | "annotations"
-  | "assistant"
-  | InspectorView;
+  "workspaces" | "session" | "annotations" | "assistant" | InspectorView;
 type OpenInspectorOptions = {
+  activityRequest?: ActivityInspectorRequest;
   entry?: FileExplorerEntry;
   path?: string;
   fragment?: string;
+  /** Line to show in the file preview. */
+  line?: number;
+  /** At that line as rendered, not in its source (Show rendered). */
+  rendered?: boolean;
+  /** Opened from a review of another version than the working tree's. */
+  lspVersionNote?: string;
   initialDirectory?: string;
   originPaneId?: string;
   focusInspector?: boolean;
@@ -751,13 +999,24 @@ function isEditableElement(target: EventTarget | null) {
  * workspaces) must not fire. An agent chat's message box stands for the
  * agent's terminal, which takes them, so it does too.
  */
-function blocksNavigationShortcuts(target: EventTarget | null) {
+function blocksNavigationShortcuts(
+  target: EventTarget | null,
+  event?: KeyboardEvent,
+) {
   if (
     target instanceof HTMLElement &&
     target.closest(".agent-history-composer")
   )
     return false;
-  return isEditableElement(target);
+  return event ? blocksAppShortcut(event) : isEditableElement(target);
+}
+
+/**
+ * Typing where an app shortcut must not fire: an editable field, but not a
+ * message box (composer, review comment) for a key that edits nothing there.
+ */
+function blocksAppShortcut(event: KeyboardEvent) {
+  return isEditableElement(event.target) && !appKeyInMessageBox(event);
 }
 
 function tabShortcutIndex(e: KeyboardEvent) {
@@ -772,8 +1031,45 @@ function rectPercent(value: number, start: number, size: number) {
   return ((value - start) / size) * 100;
 }
 
+/** How long a workspace must stay displayed to count as visited. */
+const WORKSPACE_VISIT_SETTLE_MS = 1000;
+const WORKSPACE_HISTORY_STORAGE_KEY = "workspaceSwitcherHistory";
+
+function readWorkspaceHistory(): readonly string[] {
+  try {
+    return parseWorkspaceHistory(
+      roamgateLocalStorage.getItem(WORKSPACE_HISTORY_STORAGE_KEY),
+    );
+  } catch {
+    return [];
+  }
+}
+
+const WORKSPACE_VISIT_TIMES_STORAGE_KEY = "workspaceSwitcherVisitTimes";
+
+function readWorkspaceVisitTimes(): WorkspaceVisitTimes {
+  try {
+    return parseWorkspaceVisitTimes(
+      roamgateLocalStorage.getItem(WORKSPACE_VISIT_TIMES_STORAGE_KEY),
+    );
+  } catch {
+    return {};
+  }
+}
+
+/** The connection a row lives on, when not the displayed one. */
+function ConnectionBadge({ label }: { label?: string }) {
+  return label ? (
+    <span className="pane-jump-server-badge" title={label}>
+      {label}
+    </span>
+  ) : null;
+}
+
 function PaneJumpOverlay({
   entries,
+  scope,
+  work = false,
   selectedIndex,
   search,
   onSearchChange,
@@ -782,6 +1078,9 @@ function PaneJumpOverlay({
   onClose,
 }: {
   entries: PaneJumpEntry[];
+  scope: PaneJumpScope;
+  /** Opened on the Work board: a pick opens that workspace's board. */
+  work?: boolean;
   selectedIndex: number;
   search: string | null;
   onSearchChange: (value: string) => void;
@@ -791,8 +1090,16 @@ function PaneJumpOverlay({
 }) {
   const selectedItemRef = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const backgroundOf = usePaneJumpBackground();
+  // Where the pointer rested when the switcher opened; rows only follow the
+  // pointer once it has left that spot.
+  const pointerOriginRef = useRef<PointerPosition | null>(null);
+  const [pointerActive, setPointerActive] = useState(false);
   const searching = search !== null;
   const selectedEntryKey = entries[selectedIndex]?.key;
+  const workspaces = scope === "workspaces";
+  const noun = workspaces ? "Workspace" : "Pane";
+  const plural = workspaces ? "workspaces" : "panes";
 
   useEffect(() => {
     selectedItemRef.current?.scrollIntoView({ block: "nearest" });
@@ -807,10 +1114,14 @@ function PaneJumpOverlay({
     <div className="pane-jump-backdrop">
       <div className="pane-jump-popover">
         <div className="pane-jump-head">
-          <strong>{searching ? "Find Pane" : "Switch Pane"}</strong>
+          <strong>
+            {work
+              ? "Switch the Work board"
+              : `${searching ? "Find" : "Switch"} ${noun}`}
+          </strong>
           <span>
             {searching
-              ? "Filters every open pane. Use Up / Down and Enter"
+              ? `${NEEDS_YOU_QUERY} first: what needs you · Up / Down, Enter`
               : "K to search; Enter or release modifier to switch"}
           </span>
         </div>
@@ -826,7 +1137,7 @@ function PaneJumpOverlay({
               {...passwordManagerIgnore}
               placeholder="Workspace, tab, server, directory, or agent"
               role="combobox"
-              aria-label="Search panes"
+              aria-label={`Search ${plural}`}
               aria-expanded={true}
               aria-autocomplete="list"
               aria-controls={listId}
@@ -842,14 +1153,14 @@ function PaneJumpOverlay({
         ) : null}
         {entries.length === 0 ? (
           <p className="pane-jump-empty" role="status">
-            No panes match this search.
+            {`No ${plural} match this search.`}
           </p>
         ) : null}
         <div
-          className="pane-jump-list"
+          className={`pane-jump-list ${pointerActive ? "is-pointer-active" : ""}`}
           id={listId}
           role="listbox"
-          aria-label={searching ? "Matching panes" : "Recent panes"}
+          aria-label={`${searching ? "Matching" : "Recent"} ${plural}`}
         >
           {entries.map((entry, index) => (
             <button
@@ -863,60 +1174,104 @@ function PaneJumpOverlay({
               } ${entry.current ? "is-current" : ""}`}
               role="option"
               aria-selected={index === selectedIndex}
-              onPointerEnter={() => onSelectIndex(index)}
+              onPointerMove={(event) => {
+                if (!pointerActive) {
+                  if (!pointerOriginRef.current) {
+                    pointerOriginRef.current = {
+                      screenX: event.screenX,
+                      screenY: event.screenY,
+                    };
+                    return;
+                  }
+                  if (!pointerLeftOrigin(pointerOriginRef.current, event))
+                    return;
+                  setPointerActive(true);
+                }
+                if (index !== selectedIndex) onSelectIndex(index);
+              }}
               onPointerDown={(event) => event.preventDefault()}
               onClick={() => onCommit(index)}
             >
               {entry.agent ? (
                 <span className="pane-jump-agent-identity">
                   <AgentIcon agent={entry.agent} compact />
-                  <span
-                    className={`pane-jump-status status-${entry.agentStatus ?? "unknown"}`}
+                  <PaneJumpStatusDot
+                    entry={entry}
+                    background={backgroundOf(entry)}
                   />
                 </span>
               ) : null}
               <span className="pane-jump-text">
                 <span className="pane-jump-title-line">
-                  <strong>{entry.title}</strong>
+                  <strong>
+                    <SearchHighlight
+                      text={entry.title}
+                      positions={paneSearchHighlights(entry).title}
+                    />
+                  </strong>
                   {entry.serverLabel ? (
                     <span className="pane-jump-server-badge">
-                      {entry.serverLabel}
+                      <SearchHighlight
+                        text={entry.serverLabel}
+                        positions={paneSearchHighlights(entry).serverLabel}
+                      />
                     </span>
                   ) : null}
                   {entry.current ? (
                     <span className="pane-jump-current-badge">Current</span>
                   ) : null}
                   {entry.agentStatus ? (
-                    <span
-                      className={`${agentClass(entry.agentStatus)} pane-jump-agent-status`}
-                    >
-                      {entry.agentStatus}
-                    </span>
+                    <PaneJumpStatusLabel
+                      entry={{ ...entry, agentStatus: entry.agentStatus }}
+                      background={backgroundOf(entry)}
+                    />
                   ) : null}
                 </span>
                 <span className="pane-jump-subtitle">
                   {entry.agent ? (
                     <>
                       <span className="pane-jump-agent-name">
-                        {entry.agent}
+                        <SearchHighlight
+                          text={entry.agent}
+                          positions={paneSearchHighlights(entry).agent}
+                        />
                       </span>
                       {" · "}
                     </>
                   ) : null}
                   <span className="pane-jump-tab" title={entry.tabLabel}>
-                    {entry.tabLabel}
+                    <SearchHighlight
+                      text={entry.tabLabel}
+                      positions={paneSearchHighlights(entry).tabLabel}
+                    />
                   </span>
                   <span className="pane-jump-id" title={entry.paneId}>
                     {" · "}
-                    {entry.paneLabel}
+                    <SearchHighlight
+                      text={entry.paneLabel}
+                      positions={paneSearchHighlights(entry).paneLabel}
+                    />
                   </span>
                   {entry.cwd ? (
                     <span className="pane-jump-cwd" title={entry.cwd}>
                       {" · "}
-                      {entry.cwd}
+                      <SearchHighlight
+                        text={entry.cwd}
+                        positions={paneSearchHighlights(entry).cwd}
+                      />
                     </span>
                   ) : null}
                 </span>
+                {entry.work ? (
+                  <span className="pane-jump-work" title={entry.work}>
+                    {entry.work}
+                  </span>
+                ) : null}
+                {entry.waitsOn ? (
+                  <span className="pane-jump-waits" title={entry.waitsOn}>
+                    {entry.waitsOn}
+                  </span>
+                ) : null}
               </span>
             </button>
           ))}
@@ -1066,6 +1421,7 @@ function resizeTargetForSplit(
 // Render the active tab's Herdr pane layout; single-pane and zoomed tabs keep
 // the old full terminal view.
 function TerminalPaneLayout({
+  scope = "main",
   visible,
   mobileInputTarget,
   onActivateTerminalSurface,
@@ -1082,6 +1438,8 @@ function TerminalPaneLayout({
   zenMode,
   onExitZenMode,
 }: {
+  /** The displayed tab, or the overlay tab floating above it. */
+  scope?: PaneScope;
   visible: boolean;
   mobileInputTarget: HTMLElement | null;
   onActivateTerminalSurface: () => void;
@@ -1100,11 +1458,9 @@ function TerminalPaneLayout({
 }) {
   const s = useStoreSelector(
     (state) => ({
+      ...scopedPaneState(state, scope),
       activeConnectionId: state.activeConnectionId,
       connectionGeneration: state.connectionGeneration,
-      layout: state.layout,
-      panes: state.panes,
-      selectedPaneId: state.selectedPaneId,
     }),
     shallowEqual,
   );
@@ -1136,25 +1492,27 @@ function TerminalPaneLayout({
 
   if (mobile || !layout || layout.zoomed || visiblePanes.length <= 1) {
     return (
-      <TerminalView
-        key={mountKeyForPane(activePaneId)}
-        paneId={activePaneId ?? undefined}
-        terminalTheme={terminalTheme}
-        terminalFontFamily={terminalFontFamily}
-        terminalFontScale={terminalFontScale}
-        mobileShortcuts={mobileShortcuts}
-        mobileSideShortcuts={mobileSideShortcuts}
-        visible={visible}
-        mobileInputTarget={mobileInputTarget}
-        onActivateTerminalSurface={onActivateTerminalSurface}
-        composerOpen={composerOpen}
-        onComposerOpenChange={onComposerOpenChange}
-        agentHistoryOpen={agentHistoryOpen}
-        onAgentHistoryOpenChange={onAgentHistoryOpenChange}
-        onOpenWorkspaceFile={onOpenWorkspaceFile}
-        zenMode={zenMode}
-        onExitZenMode={onExitZenMode}
-      />
+      <PaneScopeContext.Provider value={scope}>
+        <TerminalView
+          key={mountKeyForPane(activePaneId)}
+          paneId={activePaneId ?? undefined}
+          terminalTheme={terminalTheme}
+          terminalFontFamily={terminalFontFamily}
+          terminalFontScale={terminalFontScale}
+          mobileShortcuts={mobileShortcuts}
+          mobileSideShortcuts={mobileSideShortcuts}
+          visible={visible}
+          mobileInputTarget={mobileInputTarget}
+          onActivateTerminalSurface={onActivateTerminalSurface}
+          composerOpen={composerOpen}
+          onComposerOpenChange={onComposerOpenChange}
+          agentHistoryOpen={agentHistoryOpen}
+          onAgentHistoryOpenChange={onAgentHistoryOpenChange}
+          onOpenWorkspaceFile={onOpenWorkspaceFile}
+          zenMode={zenMode}
+          onExitZenMode={onExitZenMode}
+        />
+      </PaneScopeContext.Provider>
     );
   }
 
@@ -1228,77 +1586,177 @@ function TerminalPaneLayout({
   };
 
   return (
-    <div ref={layoutRef} className="pane-layout" aria-label="Terminal panes">
-      {visiblePanes.map((layoutPane) => {
-        const rect = layoutPane.rect;
-        const isActive = layoutPane.pane_id === activePaneId;
-        return (
-          <div
-            key={mountKeyForPane(layoutPane.pane_id)}
-            className={`pane-layout-cell ${isActive ? "is-active" : ""}`}
-            data-pane-id={layoutPane.pane_id}
-            style={{
-              left: `${rectPercent(rect.x, area.x, areaWidth)}%`,
-              top: `${rectPercent(rect.y, area.y, areaHeight)}%`,
-              width: `${(rect.width / areaWidth) * 100}%`,
-              height: `${(rect.height / areaHeight) * 100}%`,
-            }}
-            onPointerDownCapture={() => {
-              if (!isActive) void store.focusPane(layoutPane.pane_id);
-            }}
-          >
-            <TerminalView
+    <PaneScopeContext.Provider value={scope}>
+      <div ref={layoutRef} className="pane-layout" aria-label="Terminal panes">
+        {visiblePanes.map((layoutPane) => {
+          const rect = layoutPane.rect;
+          const isActive = layoutPane.pane_id === activePaneId;
+          return (
+            <div
               key={mountKeyForPane(layoutPane.pane_id)}
-              paneId={layoutPane.pane_id}
-              terminalTheme={terminalTheme}
-              terminalFontFamily={terminalFontFamily}
-              terminalFontScale={terminalFontScale}
-              showMobileKeys={isActive}
-              mobileShortcuts={mobileShortcuts}
-              mobileSideShortcuts={mobileSideShortcuts}
-              visible={visible}
-              mobileInputTarget={mobileInputTarget}
-              onActivateTerminalSurface={onActivateTerminalSurface}
-              composerOpen={isActive ? composerOpen : false}
-              onComposerOpenChange={isActive ? onComposerOpenChange : undefined}
-              agentHistoryOpen={isActive ? agentHistoryOpen : false}
-              onAgentHistoryOpenChange={onAgentHistoryOpenChange}
-              onOpenWorkspaceFile={onOpenWorkspaceFile}
-              zenMode={isActive ? zenMode : false}
-              onExitZenMode={onExitZenMode}
+              className={`pane-layout-cell ${isActive ? "is-active" : ""}`}
+              data-pane-id={layoutPane.pane_id}
+              style={{
+                left: `${rectPercent(rect.x, area.x, areaWidth)}%`,
+                top: `${rectPercent(rect.y, area.y, areaHeight)}%`,
+                width: `${(rect.width / areaWidth) * 100}%`,
+                height: `${(rect.height / areaHeight) * 100}%`,
+              }}
+              onPointerDownCapture={() => {
+                if (!isActive) void store.focusPane(layoutPane.pane_id);
+              }}
+            >
+              <TerminalView
+                key={mountKeyForPane(layoutPane.pane_id)}
+                paneId={layoutPane.pane_id}
+                terminalTheme={terminalTheme}
+                terminalFontFamily={terminalFontFamily}
+                terminalFontScale={terminalFontScale}
+                showMobileKeys={isActive}
+                mobileShortcuts={mobileShortcuts}
+                mobileSideShortcuts={mobileSideShortcuts}
+                visible={visible}
+                mobileInputTarget={mobileInputTarget}
+                onActivateTerminalSurface={onActivateTerminalSurface}
+                composerOpen={isActive ? composerOpen : false}
+                onComposerOpenChange={
+                  isActive ? onComposerOpenChange : undefined
+                }
+                agentHistoryOpen={isActive ? agentHistoryOpen : false}
+                onAgentHistoryOpenChange={onAgentHistoryOpenChange}
+                onOpenWorkspaceFile={onOpenWorkspaceFile}
+                zenMode={isActive ? zenMode : false}
+                onExitZenMode={onExitZenMode}
+              />
+            </div>
+          );
+        })}
+        {layout.splits.map((split) => {
+          const horizontal = split.direction === "right";
+          const boundary = splitBoundaryFromPaneRects(layout.panes, split);
+          return (
+            <div
+              key={split.id}
+              className={`pane-resize-handle ${horizontal ? "is-vertical" : "is-horizontal"}`}
+              style={
+                horizontal
+                  ? {
+                      left: `${rectPercent(boundary, area.x, areaWidth)}%`,
+                      top: `${rectPercent(split.rect.y, area.y, areaHeight)}%`,
+                      height: `${(split.rect.height / areaHeight) * 100}%`,
+                    }
+                  : {
+                      top: `${rectPercent(boundary, area.y, areaHeight)}%`,
+                      left: `${rectPercent(split.rect.x, area.x, areaWidth)}%`,
+                      width: `${(split.rect.width / areaWidth) * 100}%`,
+                    }
+              }
+              onPointerDown={(event) => startPaneResize(event, split)}
+              role="separator"
+              aria-orientation={horizontal ? "vertical" : "horizontal"}
             />
-          </div>
-        );
-      })}
-      {layout.splits.map((split) => {
-        const horizontal = split.direction === "right";
-        const boundary = splitBoundaryFromPaneRects(layout.panes, split);
-        return (
-          <div
-            key={split.id}
-            className={`pane-resize-handle ${horizontal ? "is-vertical" : "is-horizontal"}`}
-            style={
-              horizontal
-                ? {
-                    left: `${rectPercent(boundary, area.x, areaWidth)}%`,
-                    top: `${rectPercent(split.rect.y, area.y, areaHeight)}%`,
-                    height: `${(split.rect.height / areaHeight) * 100}%`,
-                  }
-                : {
-                    top: `${rectPercent(boundary, area.y, areaHeight)}%`,
-                    left: `${rectPercent(split.rect.x, area.x, areaWidth)}%`,
-                    width: `${(split.rect.width / areaWidth) * 100}%`,
-                  }
-            }
-            onPointerDown={(event) => startPaneResize(event, split)}
-            role="separator"
-            aria-orientation={horizontal ? "vertical" : "horizontal"}
-          />
-        );
-      })}
-    </div>
+          );
+        })}
+      </div>
+    </PaneScopeContext.Provider>
   );
 }
+
+/**
+ * The displayed workspace's overlay tab, laid out like any tab inside its
+ * floating frame. Mounted once shown, then kept mounted (only hidden) so its
+ * terminals stay attached and showing it again is instant.
+ */
+function OverlayTabHost({
+  sheet,
+  mobileInputTarget,
+  onHide,
+  onActivateTerminalSurface,
+  terminalTheme,
+  terminalFontFamily,
+  terminalFontScale,
+  mobileShortcuts,
+  mobileSideShortcuts,
+  onOpenWorkspaceFile,
+}: {
+  sheet: boolean;
+  mobileInputTarget: HTMLElement | null;
+  onHide: () => void;
+  onActivateTerminalSurface: () => void;
+  terminalTheme: ITheme;
+  terminalFontFamily: string;
+  terminalFontScale: number;
+  mobileShortcuts: MobileTerminalShortcutRows;
+  mobileSideShortcuts: MobileTerminalSideShortcuts;
+  onOpenWorkspaceFile: (request: TerminalWorkspaceFileRequest) => void;
+}) {
+  useShortcutPreferences();
+  const s = useStoreSelector(
+    (state) => ({
+      mounted: state.overlayMounted,
+      open: state.overlayOpen,
+      // The overlay's own pane the title bar's splits act on.
+      paneId:
+        state.overlaySelectedPaneId ?? state.overlayPanes[0]?.pane_id ?? null,
+      tab: overlayTabOf(
+        state.overlayTabs,
+        state.workspaces.find((workspace) => workspace.focused)?.workspace_id,
+      ),
+    }),
+    shallowEqual,
+  );
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [agentHistoryOpen, setAgentHistoryOpen] = useState(false);
+  if (!s.mounted || (!s.tab && !s.open)) return null;
+  const shortcut = shortcutLabel("overlay.toggle");
+  return (
+    <OverlayTabFrame
+      open={s.open}
+      sheet={sheet}
+      title={s.tab ? tabName(s.tab) : OVERLAY_TAB_DEFAULT_LABEL}
+      shortcut={shortcut === "Unassigned" ? "" : shortcut}
+      onHide={onHide}
+      onBackToTabs={() => {
+        if (s.tab) void store.unmarkOverlayTab(s.tab.tab_id);
+      }}
+      onStop={() => {
+        if (s.tab) requestCloseTab(s.tab.tab_id);
+      }}
+      onSplit={
+        s.paneId
+          ? (direction) => void store.splitPane(s.paneId!, direction)
+          : undefined
+      }
+    >
+      {s.tab ? (
+        <TerminalPaneLayout
+          key={s.tab.tab_id}
+          scope="overlay"
+          visible={s.open}
+          mobileInputTarget={s.open ? mobileInputTarget : null}
+          onActivateTerminalSurface={onActivateTerminalSurface}
+          terminalTheme={terminalTheme}
+          terminalFontFamily={terminalFontFamily}
+          terminalFontScale={terminalFontScale}
+          mobileShortcuts={mobileShortcuts}
+          mobileSideShortcuts={mobileSideShortcuts}
+          composerOpen={composerOpen}
+          onComposerOpenChange={setComposerOpen}
+          agentHistoryOpen={agentHistoryOpen}
+          onAgentHistoryOpenChange={setAgentHistoryOpen}
+          onOpenWorkspaceFile={onOpenWorkspaceFile}
+          zenMode={false}
+          onExitZenMode={() => {}}
+        />
+      ) : (
+        <TerminalLoadingFallback label="Starting a shell" />
+      )}
+    </OverlayTabFrame>
+  );
+}
+
+/** How long a dismissed new version notice stays hidden. */
+const FRESHNESS_NOTICE_SNOOZE_MS = 10 * 60_000;
 
 export default function App() {
   // Ranger showing a workspace or session switches this browser to it.
@@ -1314,6 +1772,8 @@ export default function App() {
     [],
   );
   useShortcutPreferences();
+  // Every connection's sessions paused by a usage limit, for their chips.
+  useLimitPausesSync();
   const { snapshot: assistantSnapshot } = useAssistantState();
   const s = useStoreSelector(
     (state) => ({
@@ -1323,6 +1783,16 @@ export default function App() {
       lastRefresh: state.lastRefresh,
       layout: state.layout,
       notice: state.notice,
+      overlayOpen: state.overlayOpen,
+      // The shown overlay's tab: a Space switch can show another one.
+      overlayShownTabId: state.overlayOpen
+        ? (overlayTabOf(
+            state.overlayTabs,
+            state.workspaces.find((workspace) => workspace.focused)
+              ?.workspace_id,
+          )?.tab_id ?? "")
+        : null,
+      overlayPanes: state.overlayPanes,
       panes: state.panes,
       pendingFocusWorkspaceId: state.pendingFocusWorkspaceId,
       recentPaneIds: state.recentPaneIds,
@@ -1341,7 +1811,8 @@ export default function App() {
     activateTerminalComposerDraftScope(
       s.activeConnectionId,
       s.connectionGeneration,
-      s.lastRefresh > 0 ? s.panes : undefined,
+      // Overlay panes keep their drafts too.
+      s.lastRefresh > 0 ? [...s.panes, ...s.overlayPanes] : undefined,
       s.connections.find(
         (connection) => connection.id === s.activeConnectionId,
       ),
@@ -1350,6 +1821,7 @@ export default function App() {
     s.activeConnectionId,
     s.connectionGeneration,
     s.panes,
+    s.overlayPanes,
     s.connections,
     s.lastRefresh,
   ]);
@@ -1358,38 +1830,28 @@ export default function App() {
     boolean | null
   >(null);
   const [mobileView, setMobileView] = useState<MobileView>("session");
-  const mobileAgentViewRef = useRef(
-    roamgateLocalStorage.getItem("mobileAgentView") === "chat"
-      ? "chat"
-      : "terminal",
-  );
-  const rememberMobileAgentView = useCallback(
-    (view: "chat" | "terminal") => {
-      if (!mobile) return;
-      mobileAgentViewRef.current = view;
-      try {
-        roamgateLocalStorage.setItem("mobileAgentView", view);
-      } catch {
-        // Keep the choice for this page when browser storage is unavailable.
-      }
-    },
-    [mobile],
-  );
-  useEffect(
-    () =>
-      subscribeLocalStorage((key) => {
-        if (key === "mobileAgentView" || key === null)
-          mobileAgentViewRef.current =
-            roamgateLocalStorage.getItem("mobileAgentView") === "chat"
-              ? "chat"
-              : "terminal";
+  const [configuration, setConfiguration] =
+    useState<ConfigurationSection | null>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const preferencesTrigger = useRef<HTMLButtonElement | null>(null);
+  const closeConfiguration = useCallback(() => {
+    const trigger = preferencesTrigger.current;
+    preferencesTrigger.current = null;
+    setConfiguration(null);
+    window.requestAnimationFrame(() =>
+      (trigger?.isConnected ? trigger : menuButtonRef.current)?.focus({
+        preventScroll: true,
       }),
-    [],
-  );
-  // Finished agents on screen are seen: no longer Done anywhere.
-  useMarkAgentsSeen(!mobile || mobileView === "session", mobile);
+    );
+  }, []);
+  useSystemBack(configuration !== null, closeConfiguration, "page");
+  const workspaceVisible =
+    !configuration && (!mobile || mobileView === "session");
+  useMarkAgentsSeen(workspaceVisible);
+  useActivityPresence(workspaceVisible);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [taskInboxOpen, setTaskInboxOpen] = useState(false);
+  const [unreadTaskCount, setUnreadTaskCount] = useState(0);
   const mobileMoreButtonRef = useRef<HTMLButtonElement>(null);
   const closeTaskInbox = () => setTaskInboxOpen(false);
   useSystemBack(taskInboxOpen, closeTaskInbox, "popup");
@@ -1449,6 +1911,7 @@ export default function App() {
     ],
   );
   const [zenMode, setZenMode] = useState(loadZenMode);
+  const companionCallOpen = useCompanionCallOpen();
   const [shortcutCheatSheetOpen, setShortcutCheatSheetOpen] = useState(false);
   const openShortcutCheatSheet = useCallback(
     () => setShortcutCheatSheetOpen(true),
@@ -1468,6 +1931,7 @@ export default function App() {
   const sidebarBeforeZenRef = useRef(false);
   const [mobileTabSheetOpen, setMobileTabSheetOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  // The phone menu's Work entry wears the For you count.
   const [mobileInputTarget, setMobileInputTarget] =
     useState<HTMLDivElement | null>(null);
   useSystemBack(
@@ -1490,6 +1954,20 @@ export default function App() {
   const [paneJumpIndex, setPaneJumpIndex] = useState(0);
   // null keeps the most-recently-used list; a string switches to typed search.
   const [paneJumpSearch, setPaneJumpSearch] = useState<string | null>(null);
+  /**
+   * The switcher opened on the Work board (Option-K there): it lists the
+   * workspaces with their boards, and a pick opens one's Work tab.
+   */
+  const [paneJumpWork, setPaneJumpWork] = useState(false);
+  /**
+   * The workspace a Work board pick goes to: its Work tab, once there (on
+   * `project` when a project was picked, its coordinator's workspace).
+   */
+  const workJumpRef = useRef<{
+    connectionId: string;
+    workspaceId: string;
+    project?: string;
+  } | null>(null);
   // Pane search also lists agents on the other ready servers.
   const searchServerPanes = useAllServerAgentSessions(
     paneJumpSearch !== null,
@@ -1498,16 +1976,27 @@ export default function App() {
     null,
   );
   const paneJumpIndexRef = useRef(0);
+  const paneJumpRoundTripRef = useRef<PaneJumpRoundTrip | null>(null);
   const paneJumpReturnFocusRef = useRef<HTMLElement | null>(null);
   const [inspectorState, setInspectorState] =
     useState<WorkspaceInspectorState | null>(null);
   const inspectorStateRef = useRef<WorkspaceInspectorState | null>(null);
+  /** The Work tab shows: Option-K switches its board then. */
+  const workTabShownRef = useRef(false);
+  /**
+   * The Work items for you on the board the workspace shows, and on every
+   * board: the navigation and the Work tab show it.
+   */
+  const workBadge = useWorkBadge(
+    mobile || !sidebarHidden || !!inspectorState?.open,
+  );
+  const workForYou = workBadge.here;
   const resourceUiKey = connectionClientScopeKey(
     connectionClient,
     "resource-ui",
   );
   const {
-    annotations,
+    annotations: localAnnotations,
     scope: annotationScope,
     scopeRef: annotationScopeRef,
     sessionRef: annotationSessionRef,
@@ -1516,6 +2005,110 @@ export default function App() {
     update: updateAnnotationDraft,
   } = useReviewAnnotationDraft(resourceUiKey);
   const [annotationsOpen, setAnnotationsOpen] = useState(false);
+  const reviewState = useReviewState();
+  // A review is pinned to its workspace's Changes: the toggle shows it
+  // there, and arriving in a workspace an agent opened one in shows it.
+  // They survive a reload.
+  const [changesPins, setChangesPins] = useState<Record<string, string>>(() =>
+    readReviewMemory(CHANGES_PINS_KEY),
+  );
+  useEffect(() => {
+    writeReviewMemory(CHANGES_PINS_KEY, changesPins);
+  }, [changesPins]);
+  const focusedWorkspaceId =
+    s.workspaces.find((w) => w.focused)?.workspace_id ?? "";
+  const reviewPinKey = makeReviewPinKey(
+    s.activeConnectionId ?? "",
+    focusedWorkspaceId,
+  );
+  // Pins of reviews that moved, the stored ones too, are dropped; a
+  // discarded review lets go of its workspace, and so does one opened since
+  // from another workspace: Option+R then finds this one's own.
+  useEffect(() => {
+    // A loaded list publishes its sessions, which runs this again.
+    setChangesPins((pins) =>
+      livePins(pins, reviewState.summaries, loadedReviewConnections()),
+    );
+  }, [reviewState.summaries]);
+  const changesPinned = changesPins[reviewPinKey];
+  const changesPinnedSnapshot = changesPinned
+    ? reviewState.summaries.get(changesPinned)
+    : undefined;
+  const changesPinnedId =
+    changesPinned &&
+    changesPinnedSnapshot &&
+    pinHolds(reviewPinKey, changesPinnedSnapshot)
+      ? changesPinned
+      : null;
+  /** A review pinned to its workspace's Changes. Returns the pin's key. */
+  const pinReviewForChanges = useCallback((sessionId: string) => {
+    const current = store.get();
+    const focused =
+      current.workspaces.find((w) => w.focused)?.workspace_id ?? "";
+    const snapshot = getReviewSummary(sessionId);
+    const key = makeReviewPinKey(
+      snapshot?.session.connectionId ?? current.activeConnectionId ?? "",
+      snapshot?.session.workspaceId || focused,
+    );
+    setChangesPins((pins) =>
+      pins[key] === sessionId ? pins : withLatest(pins, key, sessionId),
+    );
+    return key;
+  }, []);
+  /**
+   * A review whose code is gone from its checkout (a root commit once
+   * reviewed as `SHA^..SHA`, a deleted branch): no workspace keeps it
+   * pinned, so the toggle finds the workspace's own review again.
+   */
+  const unpinChangesReview = useCallback((sessionId: string) => {
+    setChangesPins((pins) => {
+      const held = Object.entries(pins).filter(([, id]) => id === sessionId);
+      if (!held.length) return pins;
+      const kept = { ...pins };
+      for (const [key] of held) delete kept[key];
+      return kept;
+    });
+  }, []);
+  /**
+   * Workspaces an agent opened a review in while you were elsewhere:
+   * arriving there shows it in Changes.
+   */
+  const changesArrivalsRef = useRef(new Set<string>());
+  const changesPinsRef = useRef(changesPins);
+  changesPinsRef.current = changesPins;
+  // Set below, once the inspector's callbacks exist.
+  const showReviewInChangesRef = useRef<(sessionId: string) => void>(() => {});
+  /**
+   * The review steps aside (Cmd+K, voice arrival, Go to the agent's pane):
+   * an expanded inspector on the review is collapsed, a docked one left as
+   * it is. Set below with the inspector's callbacks.
+   */
+  const stepReviewAsideRef = useRef<() => void>(() => {});
+  // Arriving in a workspace an agent opened a review in shows it, unless
+  // voice chat brought you there: the agent's chat shows, the review steps
+  // aside (Option+R brings it back).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on change only
+  useEffect(() => {
+    const voice = takeVoiceArrival(
+      s.activeConnectionId ?? "",
+      focusedWorkspaceId,
+    );
+    const key = makeReviewPinKey(
+      s.activeConnectionId ?? "",
+      focusedWorkspaceId,
+    );
+    const arrived = changesArrivalsRef.current.delete(key);
+    if (!voice && !arrived) return;
+    // Once the inspector has followed the workspace (its effect runs
+    // later in this commit).
+    window.setTimeout(() => {
+      if (voice) stepReviewAsideRef.current();
+      else {
+        const pinned = changesPinsRef.current[key];
+        if (pinned) showReviewInChangesRef.current(pinned);
+      }
+    }, 0);
+  }, [focusedWorkspaceId, s.activeConnectionId]);
   useEffect(() => {
     if (annotationsOpen) setAssistantOpen(false);
   }, [annotationsOpen]);
@@ -1580,14 +2173,33 @@ export default function App() {
   const setActiveFilePreview = useCallback(
     (selection: ActiveFilePreviewSelection) => {
       const scope = inspectorStateRef.current?.scope;
+      let next = selection;
       if (scope && selection.entry) {
-        writeResourceFileSelection(
-          roamgateLocalStorage,
+        // Kept where it really is: a tab of a workspace without a checkout
+        // is written once the root it was read from is known.
+        const path = keptFilePath(
           scope,
           selection.entry.path,
+          selection.preview,
         );
+        if (path !== undefined) {
+          if (path !== selection.entry.path) {
+            next = { ...selection, entry: { ...selection.entry, path } };
+            // A tab kept by its relative path before: kept in its place.
+            writeResourceFileTabs(
+              roamgateLocalStorage,
+              scope,
+              renameResourceFileTab(
+                readResourceFileTabs(roamgateLocalStorage, scope),
+                selection.entry.path,
+                path,
+              ),
+            );
+          }
+          writeResourceFileSelection(roamgateLocalStorage, scope, path);
+        }
       }
-      setActiveFilePreviewState(selection);
+      setActiveFilePreviewState(next);
     },
     [],
   );
@@ -1651,7 +2263,62 @@ export default function App() {
     [terminalComposerScopeKey],
   );
   const connectionSessions = useConnectionSessions();
-  const paneJumpOptions = useMemo(() => {
+  const paneJumpScope = usePaneJumpScope();
+  const paneJumpListScope: PaneJumpScope = paneJumpWork
+    ? "workspaces"
+    : paneJumpScope;
+  // Most-recent-first workspaces across every connection, for the switcher.
+  // Kept in this browser so a reload still goes back where you were.
+  const [workspaceHistory, setWorkspaceHistory] =
+    useState<readonly string[]>(readWorkspaceHistory);
+  useEffect(() => {
+    try {
+      roamgateLocalStorage.setItem(
+        WORKSPACE_HISTORY_STORAGE_KEY,
+        JSON.stringify(workspaceHistory),
+      );
+    } catch {
+      /* The switcher still works for this page without storage. */
+    }
+  }, [workspaceHistory]);
+  // And when, so that a workspace this browser visited ranks against the
+  // last look at another one's agents, on any device.
+  const [workspaceVisitedAt, setWorkspaceVisitedAt] =
+    useState<WorkspaceVisitTimes>(readWorkspaceVisitTimes);
+  useEffect(() => {
+    try {
+      roamgateLocalStorage.setItem(
+        WORKSPACE_VISIT_TIMES_STORAGE_KEY,
+        JSON.stringify(workspaceVisitedAt),
+      );
+    } catch {
+      /* The switcher still works for this page without storage. */
+    }
+  }, [workspaceVisitedAt]);
+  const visitWorkspace = useCallback(
+    (connectionId: string, workspaceId: string) => {
+      const key = workspaceHistoryKey(connectionId, workspaceId);
+      setWorkspaceHistory((history) => recordWorkspaceVisit(history, key));
+      setWorkspaceVisitedAt((times) =>
+        recordWorkspaceVisitTime(times, key, Date.now()),
+      );
+    },
+    [],
+  );
+  const visitedWorkspaceId = activePane?.workspace_id;
+  useEffect(() => {
+    if (!visitedWorkspaceId) return;
+    const connectionId = s.activeConnectionId;
+    // Switching connections first shows the workspace that connection last
+    // displayed. Count only a workspace that stays; switcher jumps record
+    // their endpoints directly.
+    const timer = setTimeout(
+      () => visitWorkspace(connectionId, visitedWorkspaceId),
+      WORKSPACE_VISIT_SETTLE_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [s.activeConnectionId, visitedWorkspaceId, visitWorkspace]);
+  const paneJumpListed = useMemo(() => {
     const snapshot = {
       layout: s.layout,
       panes: s.panes,
@@ -1659,8 +2326,23 @@ export default function App() {
       tabs: s.tabs,
       workspaces: s.workspaces,
     };
+    const history = {
+      activeConnectionId: s.activeConnectionId,
+      keys: workspaceHistory,
+      visitedAt: workspaceVisitedAt,
+    };
     if (paneJumpSearch === null)
-      return paneJumpEntries(snapshot, activePaneId, connectionSessions);
+      return withWaitsOn(
+        paneJumpEntries(
+          snapshot,
+          activePaneId,
+          connectionSessions,
+          paneJumpListScope,
+          history,
+        ),
+        s.activeConnectionId,
+        reviewState.prompts,
+      );
     // Connections already read for the all-connections view list every pane
     // themselves; the server agent search only adds the others.
     const listedConnectionIds = new Set(
@@ -1679,23 +2361,36 @@ export default function App() {
           (connection) => connection.id === s.activeConnectionId,
         )?.label
       : undefined;
-    return [
+    const results = [
       ...paneSearchEntries(
         snapshot,
         paneJumpSearch,
         activePaneId,
         connectionSessions,
+        paneJumpListScope,
+        history,
         activeServerLabel,
       ),
       ...serverPaneSearchEntries(
         sortAgentPanes(serverPanes, [], "attention"),
         paneJumpSearch,
         s.activeConnectionId,
+        paneJumpListScope,
+        history,
       ),
     ];
+    return withWaitsOn(
+      // One ranking for every server's matches: `tasks` on another server
+      // comes before this one's directories that hold the word.
+      paneJumpSearch.trim() ? needsYouFirst(results) : results,
+      s.activeConnectionId,
+      reviewState.prompts,
+    );
   }, [
+    reviewState.prompts,
     activePaneId,
     connectionSessions,
+    paneJumpListScope,
     paneJumpSearch,
     searchServerPanes,
     s.activeConnectionId,
@@ -1705,12 +2400,132 @@ export default function App() {
     s.recentPaneIds,
     s.tabs,
     s.workspaces,
+    workspaceHistory,
+    workspaceVisitedAt,
   ]);
+  const paneJumpOptions = useMemo(() => {
+    const board = paneJumpWork ? latestWorkBoard() : null;
+    if (!board) return paneJumpListed;
+    const workspaceById = new Map(
+      s.workspaces.map((workspace) => [workspace.workspace_id, workspace]),
+    );
+    return paneJumpListed.map((entry): PaneJumpEntry => {
+      const connectionId =
+        entry.connectionId ??
+        entry.source?.connectionId ??
+        s.activeConnectionId;
+      const here =
+        connectionId === s.activeConnectionId
+          ? workspaceById.get(entry.workspaceId)
+          : undefined;
+      const workspace = here
+        ? workWorkspaceOf(connectionId, here, s.panes)
+        : {
+            connectionId,
+            workspaceId: entry.workspaceId,
+            label: entry.title,
+            checkoutPath: null,
+            repoRoot: null,
+            cwds: entry.cwd ? [entry.cwd] : [],
+            paneIds: [entry.paneId],
+          };
+      return { ...entry, work: workSwitchLine(workspace, board) };
+    });
+  }, [
+    paneJumpListed,
+    paneJumpWork,
+    s.activeConnectionId,
+    s.panes,
+    s.workspaces,
+  ]);
+  // The workspaces whose agent needs the user, on every connection.
+  const needsYouCount = useMemo(
+    () =>
+      paneSearchEntries(
+        {
+          layout: s.layout,
+          panes: s.panes,
+          recentPaneIds: s.recentPaneIds,
+          tabs: s.tabs,
+          workspaces: s.workspaces,
+        },
+        NEEDS_YOU_QUERY,
+        activePaneId,
+        connectionSessions,
+        "workspaces",
+      ).length,
+    [
+      activePaneId,
+      connectionSessions,
+      s.layout,
+      s.panes,
+      s.recentPaneIds,
+      s.tabs,
+      s.workspaces,
+    ],
+  );
   const activePaneHasAgent = paneHasAgentHistory(activePane);
-  const activePaneChat =
-    usePaneView(s.activeConnectionId, activePane?.pane_id) === "chat";
+  // Saved chat histories follow the open agent panes the connection reports.
+  useEffect(() => {
+    if (s.status !== "connected" || s.panes.length === 0) return;
+    const connectionId = s.activeConnectionId;
+    const panes = s.panes.filter(paneHasAgentHistory);
+    void agentHistoryCache.then((cache) =>
+      cache.pruneAgentHistoryCache(
+        connectionId,
+        new Set(
+          panes.map((pane) =>
+            cache.agentHistoryCacheKey(connectionId, pane.pane_id, pane.agent),
+          ),
+        ),
+      ),
+    );
+  }, [s.activeConnectionId, s.panes, s.status]);
+  // One view per mode: a Claude pane's chat shows only in conversation
+  // mode, so its Chat and Terminal buttons offer the switch instead.
+  const chosenPaneView = usePaneView(s.activeConnectionId, activePane?.pane_id);
+  const activeClaude =
+    isConversationAgent(activePane?.agent) ||
+    (!!activePane && !activePane.agent && chosenPaneView === "chat");
+  const activeConversation = useAgentChat(
+    connectionClient,
+    activePane?.pane_id,
+    activeClaude,
+  );
+  const activeShown = paneShownView({
+    agent: true,
+    claude: activeClaude,
+    chat: activeConversation,
+    stored: storedPaneView(s.activeConnectionId, activePane?.pane_id),
+    chosen: chosenPaneView,
+  });
+  const activeModeBound = activeShown.modeBound;
+  const activePaneChat = activeShown.view === "chat";
+  /** Offers the switch of a Claude pane's mode, on a phone. */
+  const offerActiveModeSwitch = (to: "conversation" | "terminal") => {
+    if (!activePane) return;
+    const kind = agentStateKind(activePane.agent_status);
+    const chat = activeConversation?.state;
+    offerModeSwitch({
+      connectionId: connectionClient.connectionId,
+      paneId: activePane.pane_id,
+      to,
+      agent: chat?.agent ?? activePane.agent,
+      busy:
+        to === "conversation"
+          ? kind === "working" || kind === "blocked"
+          : chat?.status === "working" ||
+            chat?.status === "starting" ||
+            chat?.status === "blocked" ||
+            !!chat?.queue.length,
+    });
+  };
   const historyInspectorOpen =
     inspectorState?.open === true && inspectorState.view === "history";
+  workTabShownRef.current =
+    inspectorState?.open === true &&
+    inspectorState.view === "work" &&
+    (!mobile || mobileView === "work");
   const historyInspectorVisible =
     historyInspectorOpen && (!mobile || mobileView === "history");
   const agentHistoryOpen =
@@ -1737,8 +2552,34 @@ export default function App() {
     mobile && historyInspectorVisible
       ? inspectorHistoryPane?.pane_id
       : undefined;
+  // A phone's chat opened for another pane withholds the message box until
+  // that pane has focus, the latest request winning, so nothing typed goes
+  // to the pane being left. A focus landing on a pane outside the requests
+  // (picked some other way) ends the wait.
+  const [mobileChatTarget, setMobileChatTarget] = useState<{
+    key: string;
+    paneId: string;
+    from: string | undefined;
+    requested: string[];
+  } | null>(null);
+  const mobileChatPending =
+    mobile &&
+    mobileChatTarget?.key === resourceUiKey &&
+    mobileChatTarget.paneId !== activePaneId &&
+    s.panes.some((pane) => pane.pane_id === mobileChatTarget.paneId);
+  useEffect(() => {
+    if (!mobileChatTarget) return;
+    if (
+      mobileChatTarget.key !== resourceUiKey ||
+      mobileChatTarget.paneId === activePaneId ||
+      (activePaneId !== mobileChatTarget.from &&
+        !mobileChatTarget.requested.includes(activePaneId ?? ""))
+    )
+      setMobileChatTarget(null);
+  }, [activePaneId, mobileChatTarget, resourceUiKey]);
   const historyInputPending =
-    mobile && historyInspectorVisible && mobileHistoryPaneId !== activePaneId;
+    mobileChatPending ||
+    (mobile && historyInspectorVisible && mobileHistoryPaneId !== activePaneId);
   useEffect(() => {
     if (
       mobileHistoryPaneId &&
@@ -1752,6 +2593,26 @@ export default function App() {
   const annotationWorkspace = annotationScope
     ? resolveWorkspaceForScope(annotationScope, s.workspaces)
     : undefined;
+  const heldComments = useHeldFeedback(
+    s.activeConnectionId,
+    annotationWorkspace?.workspace_id,
+  );
+  // The annotations panel's workspace's reviews, whose threads it lists.
+  const annotationReviews = useReviewSnapshots(
+    s.activeConnectionId && annotationWorkspace
+      ? {
+          connectionId: s.activeConnectionId,
+          workspaceId: annotationWorkspace.workspace_id,
+        }
+      : null,
+  );
+  const heldAnnotations = heldComments.annotations;
+  // One list: the review threads held for Send, and any note the server
+  // has not taken yet, kept in this browser so it is never lost.
+  const annotations = useMemo(
+    () => [...localAnnotations, ...heldAnnotations],
+    [localAnnotations, heldAnnotations],
+  );
   const annotationAgentPanes = useMemo(
     () =>
       reviewAgentPanes(
@@ -1788,6 +2649,16 @@ export default function App() {
     [selectAnnotationDraft],
   );
 
+  // What the review toggle opened Changes over:
+  // set while Changes shows the review the toggle put there, dropped as
+  // soon as the inspector leaves that Changes by any other way.
+  const reviewToggleReturnRef = useRef<{
+    owner: string;
+    open: boolean;
+    view: InspectorView;
+    expanded: boolean;
+    focus: HTMLElement | null;
+  } | null>(null);
   const commitInspectorState = useCallback(
     (
       next: WorkspaceInspectorState | null,
@@ -1798,6 +2669,14 @@ export default function App() {
       const previous = inspectorStateRef.current;
       inspectorStateRef.current = next;
       setInspectorState(next);
+      const toggled = reviewToggleReturnRef.current;
+      if (
+        toggled &&
+        (!next?.open ||
+          next.view !== "changes" ||
+          resourceOwnerKey(next.scope) !== toggled.owner)
+      )
+        reviewToggleReturnRef.current = null;
       // Shown or hidden by the user: in that workspace only.
       if (
         remember &&
@@ -1838,10 +2717,59 @@ export default function App() {
       });
     }
   }, [mobile, updateInspectorState]);
-  const selectTerminalSurface = useCallback(() => {
-    if (activePaneHasAgent) rememberMobileAgentView("terminal");
+  /**
+   * The phone's list of workspaces put away (Back, its button, the
+   * workspace already shown picked): back to the inspector's view it was
+   * opened over (the Work board's switch), else to the session.
+   */
+  const leaveWorkspaces = useCallback(() => {
+    const shown = inspectorStateRef.current;
+    if (mobile && shown?.open) {
+      setMobileView(shown.view);
+      return;
+    }
     activateTerminalSurface();
-  }, [activateTerminalSurface, activePaneHasAgent, rememberMobileAgentView]);
+  }, [activateTerminalSurface, mobile]);
+  // The overlay shortcut: show the Space's overlay tab, or hide it and give
+  // the keyboard back to the displayed tab's pane.
+  const hideOverlayTab = useCallback(() => {
+    void store.hideOverlay();
+    if (!mobile)
+      requestAnimationFrame(() => {
+        activeTerminalInput(document)?.focus({ preventScroll: true });
+      });
+  }, [mobile]);
+  const toggleOverlayTab = useCallback(() => {
+    if (store.get().overlayOpen) {
+      hideOverlayTab();
+      return;
+    }
+    if (mobile) {
+      setMobileMoreOpen(false);
+      setMobileTabSheetOpen(false);
+      setMobileView("session");
+    }
+    void store.showOverlay();
+  }, [hideOverlayTab, mobile]);
+  // The phone's Back puts the overlay sheet away.
+  useSystemBack(mobile && s.overlayOpen, hideOverlayTab, "panel");
+  // Every show, by the shortcut, a menu, a reload or a switch to a Space
+  // whose overlay is shown, puts the keyboard in the overlay's active pane
+  // once it can take it. Not on a phone, where focusing would raise the
+  // on-screen keyboard.
+  const overlayShownTabId = s.overlayShownTabId;
+  useEffect(() => {
+    if (overlayShownTabId === null || mobile) return;
+    return focusShownOverlay({
+      document,
+      frame: () => document.querySelector(".overlay-tab[data-open]"),
+      input: () => overlayPaneInput(document),
+      open: () => store.get().overlayOpen,
+      requestFrame: (callback) => requestAnimationFrame(callback),
+      cancelFrame: (id) => cancelAnimationFrame(id),
+      now: () => performance.now(),
+    });
+  }, [overlayShownTabId, mobile]);
   // The phone's Back closes the tab sheet, then returns from Workspaces,
   // Files, Changes, Assistant or Annotations to the session.
   useSystemBack(
@@ -1851,7 +2779,7 @@ export default function App() {
   );
   useSystemBack(
     mobileView !== "session",
-    mobileView === "history" ? selectTerminalSurface : activateTerminalSurface,
+    mobileView === "workspaces" ? leaveWorkspaces : activateTerminalSurface,
     "panel",
   );
   const toggleSidebar = useCallback(() => {
@@ -1873,27 +2801,61 @@ export default function App() {
     () => applyZenMode(!zenMode),
     [applyZenMode, zenMode],
   );
+  const hideWorkspaceSearch = useCallback(() => {
+    leaveWorkspaces();
+    if (document.activeElement instanceof HTMLElement)
+      document.activeElement.blur();
+  }, [leaveWorkspaces]);
   const openWorkspaces = useCallback(() => {
     setSidebarHidden(false);
     if (mobile) {
-      setMobileView("workspaces");
+      // Shown now, so the search takes focus within the tap: a phone opens
+      // its keyboard only for a focus its user's gesture made.
+      // It opens on the list it showed last in this browser.
+      flushSync(() => {
+        setWorkspaceTreeShown(readWorkspaceSheetAll());
+        setMobileView("workspaces");
+      });
+      document
+        .querySelector<HTMLInputElement>(".workspace-search input")
+        ?.focus({ preventScroll: true });
       return;
     }
     requestAnimationFrame(() => {
       document.querySelector<HTMLElement>(".workspace-tree-panel")?.focus();
     });
   }, [mobile]);
+  // The Work board's switch (a phone's head): the list, over the board; a
+  // workspace picked there shows its board (the inspector follows it).
+  useEffect(() => {
+    window.addEventListener(WORKSPACES_OPEN_EVENT, openWorkspaces);
+    return () =>
+      window.removeEventListener(WORKSPACES_OPEN_EVENT, openWorkspaces);
+  }, [openWorkspaces]);
   const loadInspectorFilePreview = useCallback(
-    (workspaceId: string, entry: FileExplorerEntry, fragment?: string) => {
+    (
+      workspaceId: string,
+      entry: FileExplorerEntry,
+      fragment?: string,
+      line?: number,
+      rendered?: boolean,
+      lspVersionNote?: string,
+    ) => {
       const requestId = fileQuickOpenRequestRef.current + 1;
       fileQuickOpenRequestRef.current = requestId;
+      // A site's page is shown by the preview itself, no file to read.
+      const site = /^https?:\/\//i.test(entry.path);
       setActiveFilePreview({
         entry,
         fragment,
+        line,
+        ...(rendered ? { rendered } : {}),
+        ...(lspVersionNote ? { lspVersionNote } : {}),
         preview: null,
-        loading: true,
+        loading: !site,
         error: null,
       });
+      if (site) return;
       void requestFilePreview(workspaceId, entry.path, {
         client: connectionClient,
         refresh: true,
@@ -1908,6 +2870,9 @@ export default function App() {
           setActiveFilePreview({
             entry,
             fragment,
+            line,
+            ...(rendered ? { rendered } : {}),
+            ...(lspVersionNote ? { lspVersionNote } : {}),
             preview,
             loading: false,
             error: null,
@@ -1923,6 +2888,9 @@ export default function App() {
           setActiveFilePreview({
             entry,
             fragment,
+            line,
+            ...(rendered ? { rendered } : {}),
+            ...(lspVersionNote ? { lspVersionNote } : {}),
             preview: null,
             loading: false,
             error: error instanceof Error ? error.message : String(error),
@@ -1946,15 +2914,7 @@ export default function App() {
       if (!workspace) {
         store.notify({
           kind: "error",
-          message: `Cannot open ${
-            view === "files"
-              ? "Files"
-              : view === "changes"
-                ? "Changes"
-                : view === "commits"
-                  ? "Commits"
-                  : "History"
-          }`,
+          message: `Cannot open ${VIEW_TABS[view].label}`,
           detail: "The target workspace is no longer open.",
         });
         return;
@@ -1994,7 +2954,7 @@ export default function App() {
           : preferences.bottomSize;
       const stageHeight = inspectorStageRef.current?.clientHeight ?? 0;
       const clampToDock =
-        (dock === "right" && stageWidth >= 1000) ||
+        (dock === "right" && stageWidth >= INSPECTOR_DOCK_WIDTH) ||
         (dock === "bottom" && stageHeight > 0);
       const size = clampToDock
         ? Math.min(
@@ -2020,6 +2980,7 @@ export default function App() {
         returnTabId,
         originPaneId: options.originPaneId,
         initialDirectory: options.initialDirectory,
+        activityRequest: options.activityRequest,
       };
 
       if (!workspace.focused) void store.focusWorkspace(workspace.workspace_id);
@@ -2047,7 +3008,14 @@ export default function App() {
       }
       if (view !== "files" || !selectedPath) return;
       const entry = options.entry ?? inspectorFileEntry(selectedPath);
-      loadInspectorFilePreview(workspace.workspace_id, entry, options.fragment);
+      loadInspectorFilePreview(
+        workspace.workspace_id,
+        entry,
+        options.fragment,
+        options.line,
+        options.rendered,
+        options.lspVersionNote,
+      );
     },
     [
       commitInspectorState,
@@ -2081,6 +3049,186 @@ export default function App() {
     },
     [connectionClient.connectionId, mobile, setAnnotationDraftScope],
   );
+  useEffect(() => startReviewClient(), []);
+  // A notification's link to a work item opens the board on it.
+  useEffect(() => watchWorkHash(), []);
+  // A link to a review's comment opens the review there, on this
+  // connection.
+  useEffect(() => {
+    void s.activeConnectionId;
+    return watchReviewHash(() => store.get().activeConnectionId);
+  }, [s.activeConnectionId]);
+  /** A file or a site an agent opened: the Files preview shows it. */
+  const showRenderedInFiles = useCallback(
+    (snapshot: ReviewHead) => {
+      const { session } = snapshot;
+      if (session.target.kind !== "rendered") return;
+      const workspaceId =
+        session.workspaceId ??
+        store.get().workspaces.find((each) => each.focused)?.workspace_id;
+      if (!workspaceId) return;
+      const path =
+        session.target.url ??
+        `${session.root.replace(/\/+$/, "")}/${session.target.path}`;
+      if (
+        !store.get().workspaces.find((w) => w.workspace_id === workspaceId)
+          ?.focused
+      )
+        void store.focusWorkspace(workspaceId);
+      openInspector("files", workspaceId, {
+        entry: inspectorFileEntry(path),
+        path,
+        focusInspector: true,
+      });
+    },
+    [openInspector],
+  );
+  /**
+   * A review with a home of its own, shown there: a rendered file's
+   * in the Files preview, a chat's in its agent's pane. False for a code
+   * review, whose home is Changes.
+   */
+  const showReviewHome = useCallback(
+    (snapshot: ReviewHead): boolean => {
+      const { session } = snapshot;
+      if (session.target.kind === "rendered") showRenderedInFiles(snapshot);
+      else if (session.target.kind === "effort")
+        openMrEffort(session.target.effort);
+      else if (session.target.kind === "work") openWork(session.target.item);
+      else if (session.target.kind !== "chat") return false;
+      else if (session.agent.paneId) void store.focusPane(session.agent.paneId);
+      return true;
+    },
+    [showRenderedInFiles],
+  );
+  /** A thread of the panel, shown where it is. */
+  const goToWorkspaceThread = useCallback(
+    (thread: ReviewThread, snapshot: ReviewHead) => {
+      if (thread.anchor.terminal && snapshot.session.target.kind !== "rendered")
+        void store.focusPane(thread.anchor.terminal.pane);
+      else if (!showReviewHome(snapshot))
+        showReviewInChangesRef.current(snapshot.session.id);
+    },
+    [showReviewHome],
+  );
+  // Cmd+K from the review: the menu goes to other workspaces, so the review
+  // steps aside (it is kept; Option+R brings it back).
+  useEffect(() => {
+    const leave = () => stepReviewAsideRef.current();
+    window.addEventListener(COMMAND_MENU_OPENING, leave);
+    return () => window.removeEventListener(COMMAND_MENU_OPENING, leave);
+  }, []);
+  // The review's code (what picks a review, the highlighter of comments'
+  // code) loads once the page is idle: the first Option+R then waits on no
+  // download (each a round trip away from a remote server).
+  useEffect(() => {
+    let idle = 0;
+    const timer = window.setTimeout(() => {
+      const preload = () => preloadReviewCode();
+      if (typeof window.requestIdleCallback === "function")
+        idle = window.requestIdleCallback(preload, { timeout: 10_000 });
+      else preload();
+    }, REVIEW_PRELOAD_DELAY_MS);
+    return () => {
+      window.clearTimeout(timer);
+      if (idle) window.cancelIdleCallback?.(idle);
+    };
+  }, []);
+  useEffect(() => {
+    if (!s.activeConnectionId) return;
+    void loadReviews(s.activeConnectionId).catch(() => {});
+  }, [s.activeConnectionId, s.connectionGeneration]);
+  /**
+   * A review shown in Changes as the toggle shows one: in its workspace's
+   * inspector, else (its workspace gone, or none) the focused one's.
+   */
+  const showReviewInChanges = useCallback(
+    async (sessionId: string) => {
+      const snapshot = getReviewSummary(sessionId);
+      const workspaceId = snapshot?.session.workspaceId;
+      const { workspaces } = store.get();
+      if (
+        workspaceId &&
+        !workspaces.find(
+          (each) => each.focused && each.workspace_id === workspaceId,
+        ) &&
+        workspaces.some((each) => each.workspace_id === workspaceId)
+      )
+        await store.focusWorkspace(workspaceId);
+      pinReviewForChanges(sessionId);
+      toggleReviewInChangesRef.current({ sessionId });
+    },
+    [pinReviewForChanges],
+  );
+  showReviewInChangesRef.current = (sessionId) =>
+    void showReviewInChanges(sessionId);
+  // An agent raised a review: show it here when this tab is on its
+  // connection; otherwise it opens once the user switches there.
+  useEffect(() => {
+    const request = reviewState.openRequest;
+    if (!request) return;
+    void import("./reviewOpen").then(({ takeOpenRequest }) => {
+      const sessionId = takeOpenRequest(request, s.activeConnectionId);
+      if (!sessionId) return;
+      const snapshot = getReviewSummary(sessionId);
+      if (snapshot && showReviewHome(snapshot)) return;
+      // A review asked for in this workspace (the Reviews inbox jumps
+      // there first), or of none left, shows in its Changes; another
+      // workspace's waits in that one's Changes, shown on arriving there.
+      const { workspaces } = store.get();
+      const own = snapshot?.session.workspaceId;
+      const focused = workspaces.find((each) => each.focused)?.workspace_id;
+      if (
+        !own ||
+        own === focused ||
+        !workspaces.some((each) => each.workspace_id === own)
+      ) {
+        void showReviewInChanges(sessionId);
+        return;
+      }
+      changesArrivalsRef.current.add(pinReviewForChanges(sessionId));
+    });
+  }, [
+    reviewState.openRequest,
+    s.activeConnectionId,
+    showReviewHome,
+    showReviewInChanges,
+    pinReviewForChanges,
+  ]);
+  /**
+   * The file's checkout's code review in the workspace, as Option+R picks
+   * it for that repository (the one shown there last, else the latest,
+   * else a new one), at the file and line: its threads are the rendered
+   * file's too.
+   */
+  // Set below with the review toggle.
+  const openReviewInChangesAtRef = useRef<
+    (path: string, line?: number) => void
+  >(() => {});
+  const showFileInReview = useCallback((path: string, line?: number) => {
+    openReviewInChangesAtRef.current(path, line);
+  }, []);
+  // Set below, once the inspector's callbacks exist.
+  const toggleReviewInChangesRef = useRef<(goTo?: ReviewToggleGoTo) => void>(
+    () => {},
+  );
+  /**
+   * Commits' Review this commit: the Branch scope on that
+   * commit (a review of the commit alone when the branch does not hold it).
+   */
+  const reviewCommit = useCallback((sha: string) => {
+    toggleReviewInChangesRef.current({
+      scope: "branch-main",
+      root: "",
+      commit: sha,
+    });
+  }, []);
+  // The review is the inspector's Changes view.
+  const toggleReview = useCallback(() => {
+    toggleReviewInChangesRef.current();
+  }, []);
+  const toggleReviewRef = useRef(toggleReview);
+  toggleReviewRef.current = toggleReview;
   const toggleAnnotations = useCallback(() => {
     if (annotationsOpen && (!mobile || mobileView === "annotations")) {
       setAnnotationsOpen(false);
@@ -2108,6 +3256,14 @@ export default function App() {
       }
     }
   }, [assistantVisible, mobile]);
+  // The voice card's Open shows Ranger's chat, at its newest answer.
+  useEffect(
+    () =>
+      onAssistantOpenRequest(() => {
+        if (!assistantVisible) toggleAssistant();
+      }),
+    [assistantVisible, toggleAssistant],
+  );
   const closeAssistant = () => {
     const source = document.activeElement;
     setAssistantOpen(false);
@@ -2173,6 +3329,28 @@ export default function App() {
       });
     }
   };
+  // The comments written in the inspector's views, drawn there as threads.
+  const inspectorReviews = useReviewSnapshots(
+    s.activeConnectionId && inspectorState?.scope.workspaceId
+      ? {
+          connectionId: s.activeConnectionId,
+          workspaceId: inspectorState.scope.workspaceId,
+        }
+      : null,
+  );
+  const inspectorFeedback = useMemo(
+    () =>
+      workspaceFeedback(
+        inspectorReviews.values(),
+        s.activeConnectionId,
+        inspectorState?.scope.workspaceId,
+      ),
+    [inspectorReviews, s.activeConnectionId, inspectorState?.scope.workspaceId],
+  );
+  const inspectorFeedbackThreads = useMemo(
+    () => inspectorFeedback.map((entry) => entry.thread),
+    [inspectorFeedback],
+  );
   const reanchorFileAnnotations = useCallback(
     (path: string, text: string) => {
       if (!inspectorState || !connectionClient.isCurrent()) return;
@@ -2191,27 +3369,250 @@ export default function App() {
     },
     [connectionClient, inspectorState, updateAnnotationDraft],
   );
-  const addAnnotation = useCallback(
-    (input: NewReviewAnnotation) => {
-      if (!inspectorState || !connectionClient.isCurrent()) return;
-      const annotation = createReviewAnnotation(input);
-      setAnnotationDraftScope(inspectorState.scope, true);
-      updateAnnotationDraft(inspectorState.scope, (current) => [
-        ...current,
-        annotation,
-      ]);
-      setFocusedAnnotationId(annotation.id);
-      setAnnotationsOpen(true);
-      if (mobile) setMobileView("annotations");
+  /** The place a comment of a scope is written from. */
+  const feedbackPlace = useCallback(
+    (scope: ResourceScope, root?: string): FeedbackPlace | null => {
+      const workspace = resolveWorkspaceForScope(scope, s.workspaces);
+      const pane = workspace
+        ? (s.panes.find(
+            (each) =>
+              each.workspace_id === workspace.workspace_id && each.focused,
+          ) ??
+          s.panes.find((each) => each.workspace_id === workspace.workspace_id))
+        : undefined;
+      const checkout =
+        workspace?.worktree?.checkout_path ??
+        workspace?.cwd ??
+        pane?.foreground_cwd ??
+        pane?.cwd;
+      const base = root ?? checkout;
+      // The workspace's agent, as the review gives it.
+      const agentPane = workspace
+        ? reviewAgentPanes(s.panes, workspace.workspace_id)[0]
+        : undefined;
+      const agent = agentPane?.agent
+        ? {
+            paneId: agentPane.pane_id,
+            name:
+              agentPane.agent.charAt(0).toUpperCase() +
+              agentPane.agent.slice(1),
+          }
+        : undefined;
+      return workspace && base
+        ? {
+            workspaceId: workspace.workspace_id,
+            root: base,
+            ...(agent ? { agent } : {}),
+            // Files' comments are the checkout's review's.
+            oneReview: true,
+          }
+        : null;
+    },
+    [s.panes, s.workspaces],
+  );
+  const reviewSessionsRef = useRef(reviewState.summaries);
+  reviewSessionsRef.current = reviewState.summaries;
+  /**
+   * Where a note goes, a terminal's with the chat of the agent in its pane
+   * (its comment goes to that chat's review); a pane running no agent keeps
+   * its own review.
+   */
+  const notePlace = useCallback(
+    async (
+      note: ReviewAnnotation,
+      place: FeedbackPlace,
+    ): Promise<FeedbackPlace> => {
+      if (note.source !== "terminal") return place;
+      const pane = store
+        .get()
+        .panes.find((each) => each.pane_id === note.paneId);
+      if (!pane) return place;
+      const chat = await paneChat(
+        (paneId, agent) =>
+          connectionClient.call("agent_session.get", {
+            pane_id: paneId,
+            agent,
+          }),
+        pane,
+        reviewSessionsRef.current.values(),
+        connectionClient.connectionId,
+      );
+      return chat ? { ...place, chat } : place;
+    },
+    [connectionClient],
+  );
+  /** Scopes whose notes kept in this browser were tried this load. */
+  const migratedScopes = useRef(new Set<string>());
+  /**
+   * A new comment, written as a review thread: a thread of the view it was
+   * written in, the focus left there. A terminal's is held in its agent's
+   * chat review until Send, in the workspace's threads. Should the server
+   * not take it, it is kept as a note in this browser and moved on the next
+   * load.
+   */
+  const addFeedback = useCallback(
+    async (
+      scope: ResourceScope,
+      note: ReviewAnnotation,
+      capture?: FeedbackCapture & { root?: string },
+      preferredPaneId?: string,
+    ) => {
+      const terminal = note.source === "terminal";
+      const keepLocally = () => {
+        if (terminal) setAnnotationDraftScope(scope, true, preferredPaneId);
+        updateAnnotationDraft(scope, (current) =>
+          current.some((item) => item.id === note.id)
+            ? current
+            : [...current, note],
+        );
+        if (terminal) setFocusedAnnotationId(note.id);
+      };
+      const base = feedbackPlace(scope, capture?.root);
+      if (!base) {
+        keepLocally();
+        return false;
+      }
+      const connectionId = connectionClient.connectionId;
+      const call = <T,>(method: string, params: Record<string, unknown>) =>
+        reviewCall<T>(connectionId, method, params);
+      // A comment drawn in a view is "Sending..." under its line until the
+      // server has it (Retry and Discard once it refused).
+      if (!terminal)
+        pendingFeedback.start(note, {
+          retry: () => void addFeedback(scope, note, capture, preferredPaneId),
+          discard: () => {
+            updateAnnotationDraft(scope, (current) =>
+              current.filter((item) => item.id !== note.id),
+            );
+            pendingFeedback.done(note.id);
+          },
+        });
+      try {
+        const place = await notePlace(note, base);
+        const written = await writeFeedback(
+          call,
+          note,
+          place,
+          Date.now() * 1000,
+          capture,
+        );
+        rememberReviewSnapshot(
+          await call<ReviewSnapshot>("review.get", {
+            session_id: written.snapshot.session.id,
+          }),
+        );
+        if (written.held) {
+          setAnnotationDraftScope(scope, true, preferredPaneId);
+          setFocusedAnnotationId(written.threadId);
+        }
+        // Written after a refusal (Retry): no longer kept in this browser.
+        if (pendingFeedback.get(note.id)?.kept)
+          updateAnnotationDraft(scope, (current) =>
+            current.filter((item) => item.id !== note.id),
+          );
+        pendingFeedback.done(note.id);
+        return written.held;
+      } catch (error) {
+        pendingFeedback.fail(
+          note.id,
+          error instanceof Error ? error.message : String(error),
+        );
+        // Refused: saved on the next load, not tried again in this one.
+        migratedScopes.current.add(annotationDraftStorageKey(scope));
+        keepLocally();
+        store.notify({
+          kind: "error",
+          message: "Comment kept in this browser",
+          detail: `Roamgate could not save it yet (${error instanceof Error ? error.message : String(error)}). It is saved on the next load.`,
+        });
+        return terminal;
+      }
     },
     [
       connectionClient,
-      inspectorState,
-      mobile,
+      feedbackPlace,
+      notePlace,
       setAnnotationDraftScope,
       updateAnnotationDraft,
     ],
   );
+  /** An image pasted in the review's comment box in Changes. */
+  const addReviewImage = useCallback(
+    async (file: File, root?: string) => {
+      const place = inspectorState
+        ? feedbackPlace(inspectorState.scope, root)
+        : null;
+      if (!place) throw new Error("no checkout to keep the image with");
+      return addFeedbackImage(
+        <T,>(method: string, params: Record<string, unknown>) =>
+          reviewCall<T>(connectionClient.connectionId, method, params),
+        place,
+        file,
+      );
+    },
+    [connectionClient, feedbackPlace, inspectorState],
+  );
+  const addAnnotation = useCallback(
+    (
+      input: NewReviewAnnotation,
+      capture?: FeedbackCapture & { root?: string },
+    ) => {
+      if (!inspectorState || !connectionClient.isCurrent()) return;
+      void addFeedback(
+        inspectorState.scope,
+        createReviewAnnotation(input),
+        capture,
+      ).then((held) => {
+        if (held && mobile) setMobileView("annotations");
+      });
+    },
+    [addFeedback, connectionClient, inspectorState, mobile],
+  );
+  // Notes of this browser go to the review store once per load, as held
+  // threads waiting for Send in the workspace's threads, each forgotten only
+  // when the server has it.
+  useEffect(() => {
+    if (!annotationScope || !annotationStorageKey) return;
+    if (!connectionClient.isCurrent() || !localAnnotations.length) return;
+    if (migratedScopes.current.has(annotationStorageKey)) return;
+    const place = feedbackPlace(annotationScope);
+    if (!place) return;
+    migratedScopes.current.add(annotationStorageKey);
+    const connectionId = connectionClient.connectionId;
+    const call = <T,>(method: string, params: Record<string, unknown>) =>
+      reviewCall<T>(connectionId, method, params);
+    void migrateFeedback({
+      notes: localAnnotations,
+      base: Date.now() * 1000,
+      write: async (note, held) => {
+        const written = await writeFeedback(
+          call,
+          note,
+          await notePlace(note, place),
+          held,
+          undefined,
+          true,
+        );
+        rememberReviewSnapshot(
+          await call<ReviewSnapshot>("review.get", {
+            session_id: written.snapshot.session.id,
+          }),
+        );
+      },
+      forget: (id) =>
+        updateAnnotationDraft(annotationScope, (current) =>
+          current.filter((note) => note.id !== id),
+        ),
+    });
+  }, [
+    annotationScope,
+    annotationStorageKey,
+    connectionClient,
+    feedbackPlace,
+    localAnnotations,
+    notePlace,
+    updateAnnotationDraft,
+  ]);
   const closeAnnotations = useCallback(() => {
     setAnnotationsOpen(false);
     if (mobile) {
@@ -2226,9 +3627,11 @@ export default function App() {
   }, [mobile]);
   const clearAnnotations = useCallback(() => {
     commitAnnotations([]);
+    for (const annotation of heldAnnotations)
+      heldComments.remove(annotation.id);
     setFocusedAnnotationId(null);
     closeAnnotations();
-  }, [closeAnnotations, commitAnnotations]);
+  }, [closeAnnotations, commitAnnotations, heldAnnotations, heldComments]);
   const copyFeedback = useCallback(
     async (fallback = false) => {
       const message = compileReviewFeedback(annotations);
@@ -2247,7 +3650,7 @@ export default function App() {
           kind: "success",
           message: fallback
             ? "No agent pane found; feedback copied"
-            : "Review feedback copied",
+            : "Comments to send copied",
           autoDismissMs: 3000,
         });
       } catch (error) {
@@ -2264,7 +3667,7 @@ export default function App() {
     [annotations, annotationSessionRef],
   );
   const sendFeedback = useCallback(
-    async (paneId: string | null) => {
+    async (paneId: string | null, submit = false) => {
       const target = annotationAgentPanes.find(
         (pane) => pane.pane_id === paneId,
       );
@@ -2272,14 +3675,32 @@ export default function App() {
         await copyFeedback(true);
         return;
       }
-      const message = compileReviewFeedback(annotations);
-      if (!message) {
+      const compiled = compileReviewFeedback(annotations);
+      if (!compiled) {
         store.notify({
           kind: "error",
           message: "Add text to a review comment before delivery",
         });
         return;
       }
+      // The agent answers in the threads: Copy stays the plain feedback.
+      const message =
+        compiled +
+        feedbackThreadsTrailer(
+          annotations
+            .filter((annotation) => annotation.comment.trim())
+            .flatMap((annotation, index) =>
+              heldComments.has(annotation.id)
+                ? [
+                    {
+                      index: index + 1,
+                      threadId: annotation.id,
+                      snapshot: heldComments.snapshot(annotation.id),
+                    },
+                  ]
+                : [],
+            ),
+        );
       const deliverySession = annotationSessionRef.current;
       setAnnotationDeliveryBusy(true);
       // An agent shown as a chat: pre-filled in its message box, where it
@@ -2288,14 +3709,21 @@ export default function App() {
         `.terminal-shell[data-pane-id="${CSS.escape(target.pane_id)}"] .terminal-chat-layer`,
       );
       try {
-        if (inChat) {
+        if (submit)
+          await sendTerminalComposerText(
+            connectionClient,
+            { paneId: target.pane_id, agent: target.agent },
+            message,
+            true,
+          );
+        else if (inChat)
           appendToPaneComposerDraft(
             connectionClient.connectionId,
             connectionClient.generation,
             target,
             message,
           );
-        } else {
+        else {
           const request = terminalPasteRequest(target.pane_id, message);
           await connectionClient.call(request.method, request.params);
         }
@@ -2308,26 +3736,40 @@ export default function App() {
           commitAnnotations((current) =>
             removeDeliveredReviewAnnotations(current, annotations),
           );
+          void heldComments.release(
+            heldAnnotations
+              .filter((annotation) => annotation.comment.trim())
+              .map((annotation) => annotation.id),
+            true,
+          );
         }
         store.notify({
           kind: "success",
-          message: inChat
-            ? "Feedback pre-filled in the chat's message box"
-            : "Feedback pre-filled in the agent pane",
-          detail: draftActive
-            ? inChat
-              ? "Review the message there, then send it."
-              : "Review the message there, then press Enter to submit it."
+          message: submit
+            ? "Feedback sent to the agent"
             : inChat
-              ? "Original draft retained because its workspace was left or unloaded, or its connection changed. Review the message in the chat's message box, then send it."
-              : "Original draft retained because its workspace was left or unloaded, or its connection changed. Review the message in the agent pane, then press Enter.",
+              ? "Feedback pre-filled in the chat's message box"
+              : "Feedback pre-filled in the agent pane",
+          detail: submit
+            ? draftActive
+              ? undefined
+              : "Original draft retained because its workspace was left or unloaded, or its connection changed."
+            : draftActive
+              ? inChat
+                ? "Review the message there, then send it."
+                : "Review the message there, then press Enter to submit it."
+              : inChat
+                ? "Original draft retained because its workspace was left or unloaded, or its connection changed. Review the message in the chat's message box, then send it."
+                : "Original draft retained because its workspace was left or unloaded, or its connection changed. Review the message in the agent pane, then press Enter.",
           autoDismissMs: 6000,
         });
       } catch (error) {
         if (!connectionClient.isCurrent()) return;
         store.notify({
           kind: "error",
-          message: "Failed to pre-fill review feedback",
+          message: submit
+            ? "Failed to send review feedback"
+            : "Failed to pre-fill review feedback",
           detail: error instanceof Error ? error.message : String(error),
         });
       } finally {
@@ -2341,6 +3783,8 @@ export default function App() {
       annotations,
       commitAnnotations,
       connectionClient,
+      heldAnnotations,
+      heldComments,
       copyFeedback,
     ],
   );
@@ -2379,6 +3823,18 @@ export default function App() {
       }),
     [openInspector],
   );
+  // A request's link to a file (gx in Reviews): shown in the Files
+  // preview once this page shows that workspace's connection.
+  useEffect(() => {
+    const take = () => {
+      if (!connectionClient.isCurrent()) return;
+      const found = takeMrFileOpen(connectionClient.connectionId);
+      if (found)
+        openFileExplorerFile(found.workspaceId, inspectorFileEntry(found.path));
+    };
+    take();
+    return onMrFileOpen(take);
+  }, [connectionClient, openFileExplorerFile]);
   const openDiffViewer = useCallback(
     (workspaceId?: string, focusInspector = true) =>
       openInspector("changes", workspaceId, { focusInspector }),
@@ -2387,7 +3843,6 @@ export default function App() {
   const closeInspector = useCallback(() => {
     const current = inspectorStateRef.current;
     if (!current) return;
-    if (current.view === "history") rememberMobileAgentView("terminal");
     const returnFocus = inspectorReturnFocusRef.current;
     inspectorReturnFocusRef.current = null;
     commitInspectorState({ ...current, open: false });
@@ -2410,7 +3865,7 @@ export default function App() {
     } else {
       restoreControlFocus();
     }
-  }, [commitInspectorState, rememberMobileAgentView]);
+  }, [commitInspectorState]);
   const setAgentHistoryInspectorOpen = useCallback(
     (open: boolean, pane?: Pane) => {
       const current = inspectorStateRef.current;
@@ -2436,37 +3891,61 @@ export default function App() {
         });
         return;
       }
+      // A phone shows the agent's chat in its pane, as conversation mode
+      // does: one header, one message box, the terminal a tap away.
+      if (mobile) {
+        // A terminal-mode Claude has no chat to show: its terminal, and the
+        // offer to switch it.
+        const chat = agentChatSnapshot(
+          snapshot.activeConnectionId,
+          targetPane.pane_id,
+        );
+        if (
+          isConversationAgent(targetPane.agent) &&
+          chat.state &&
+          !chat.unavailable &&
+          modeView(chat.state) === "terminal"
+        ) {
+          const kind = agentStateKind(targetPane.agent_status);
+          offerModeSwitch({
+            connectionId: connectionClient.connectionId,
+            paneId: targetPane.pane_id,
+            to: "conversation",
+            agent: chat.state.agent ?? targetPane.agent,
+            busy: kind === "working" || kind === "blocked",
+          });
+        } else
+          setPaneView(snapshot.activeConnectionId, targetPane.pane_id, "chat");
+        if (targetPane.pane_id !== activePaneIdForSnapshot(snapshot))
+          void store.focusPane(targetPane.pane_id);
+        activateTerminalSurface();
+        const from = activePaneIdForSnapshot(snapshot);
+        setMobileChatTarget((pending) => {
+          if (targetPane.pane_id === from) return null;
+          const same = pending?.key === resourceUiKey;
+          return {
+            key: resourceUiKey,
+            paneId: targetPane.pane_id,
+            from: same ? pending.from : from,
+            requested: same
+              ? [...pending.requested, targetPane.pane_id]
+              : [targetPane.pane_id],
+          };
+        });
+        return;
+      }
       openInspector("history", targetPane.workspace_id, {
         originPaneId: targetPane.pane_id,
       });
-      rememberMobileAgentView("chat");
     },
-    [closeInspector, openInspector, rememberMobileAgentView],
-  );
-  const activateSessionSurface = useCallback(
-    (pane?: Pane | null) => {
-      const snapshot = store.get();
-      const target =
-        pane === undefined
-          ? snapshot.panes.find(
-              (candidate) =>
-                candidate.pane_id === activePaneIdForSnapshot(snapshot),
-            )
-          : pane;
-      if (
-        mobile &&
-        mobileAgentViewRef.current === "chat" &&
-        paneHasAgentHistory(target)
-      ) {
-        setMobileMoreOpen(false);
-        setAnnotationsOpen(false);
-        openInspector("history", target.workspace_id, {
-          originPaneId: target.pane_id,
-          focusInspector: false,
-        });
-      } else activateTerminalSurface();
-    },
-    [activateTerminalSurface, mobile, openInspector],
+    [
+      activateTerminalSurface,
+      closeInspector,
+      connectionClient,
+      mobile,
+      openInspector,
+      resourceUiKey,
+    ],
   );
   const toggleWorkspaceInspector = useCallback(() => {
     const current = inspectorStateRef.current;
@@ -2518,6 +3997,293 @@ export default function App() {
     },
     [commitInspectorState],
   );
+  /** The checkout whose expanded Changes stepped aside: the toggle expands it again. */
+  const reviewAsideRef = useRef<string | null>(null);
+  stepReviewAsideRef.current = () => {
+    const current = inspectorStateRef.current;
+    if (!current?.open || !current.expanded || current.view !== "changes")
+      return;
+    reviewAsideRef.current = resourceOwnerKey(current.scope);
+    setInspectorExpanded(false);
+  };
+  // The review toggle: it shows the review in the
+  // focused workspace's Changes, focused, expanded the first time for that
+  // checkout and then as Changes was last left there; pressed while Changes
+  // shows that review with the keys, it goes back to what the inspector
+  // showed before (closed, or another view at its own size) and gives the
+  // keys back to where they were. Changes opened by hand is not the review:
+  // the toggle shows the review there.
+  const reviewFocusHoldRef = useRef<(() => void) | null>(null);
+  // Chrome may hand the focus to the page's first control once the
+  // toggle's modifiers are released: the keys stay where they went back.
+  const keepFocusBack = (target: HTMLElement) =>
+    requestAnimationFrame(() => {
+      if (!target.isConnected) return;
+      target.focus({ preventScroll: true });
+      const container =
+        target.closest(".terminal-shell") ?? target.parentElement;
+      // Held in the same ref: the toggle pressed again takes the keys.
+      reviewFocusHoldRef.current?.();
+      reviewFocusHoldRef.current = container
+        ? holdFocus(target, container)
+        : null;
+    });
+  // Changes' own expanded flag and the other views' one, per checkout.
+  const changesExpandedRef = useRef(new Map<string, boolean>());
+  const otherExpandedRef = useRef(new Map<string, boolean>());
+  const [changesGoTo, setChangesGoTo] = useState<ChangesGoTo | null>(null);
+  /** A review being opened in Changes: since when (null: none). */
+  const [changesOpening, setChangesOpening] = useState<number | null>(null);
+  const toggleReviewInChanges = useCallback(
+    (goTo?: ReviewToggleGoTo) => {
+      const workspace = store.get().workspaces.find((each) => each.focused);
+      if (!workspace) {
+        if (!goTo?.close) openDiffViewer();
+        return;
+      }
+      const scope = resourceScopeForWorkspace(
+        connectionClient.connectionId,
+        workspace,
+      );
+      const owner = resourceOwnerKey(scope);
+      const current = inspectorStateRef.current;
+      const sameOwner = !!current && sameResourceOwner(current.scope, scope);
+      const onChanges =
+        !!current?.open && sameOwner && current.view === "changes";
+      const toggled =
+        reviewToggleReturnRef.current?.owner === owner
+          ? reviewToggleReturnRef.current
+          : null;
+      // The review the toggle put in Changes, with the keys there.
+      const active = document.activeElement;
+      const showing =
+        onChanges &&
+        !!toggled &&
+        active instanceof HTMLElement &&
+        !!active.closest(".workspace-inspector-slot");
+      // Back to what the inspector showed before the toggle, the keys back
+      // where they were.
+      const goBack = (
+        from: WorkspaceInspectorState,
+        back: NonNullable<typeof toggled>,
+      ) => {
+        changesExpandedRef.current.set(owner, from.expanded);
+        reviewToggleReturnRef.current = null;
+        // The diff no longer keeps the keys; where they go back does.
+        reviewFocusHoldRef.current?.();
+        reviewFocusHoldRef.current = null;
+        const focusBack = focusReturnTarget(
+          back.focus,
+          ".workspace-inspector-slot",
+          activePaneIdForSnapshot(store.get()),
+        );
+        if (back.open) {
+          const next = { ...from, view: back.view, expanded: back.expanded };
+          commitInspectorState(next);
+          writeInspectorPreferences(roamgateLocalStorage, next);
+          if (mobile) setMobileView(back.view);
+        } else {
+          if (back.expanded !== from.expanded)
+            setInspectorExpanded(back.expanded);
+          inspectorReturnFocusRef.current = null;
+          closeInspector();
+        }
+        if (focusBack) keepFocusBack(focusBack);
+      };
+      if (goTo?.close) {
+        if (onChanges && current && toggled) goBack(current, toggled);
+        return;
+      }
+      if (showing && current && !goTo) {
+        goBack(current, toggled);
+        return;
+      }
+      // A review picked (the board's): shown as the
+      // toggle shows the pinned one.
+      const picked = goTo?.sessionId;
+      if (picked) goTo = undefined;
+      // The toggle shows the pinned review, else the workspace's, in
+      // Changes' scope for it; a chat's or a rendered file's goes to its
+      // own home. Changes shows at once, in the review's scope once
+      // that is known.
+      if (!goTo) {
+        // Changes waits for the review's scope: the one it showed before
+        // is not drawn first.
+        const opening = Date.now();
+        setChangesOpening(opening);
+        const settled = () =>
+          setChangesOpening((since) => (since === opening ? null : since));
+        toggleReviewInChangesRef.current({});
+        const shown = reviewToggleReturnRef.current;
+        const stillShown = () =>
+          !!shown && reviewToggleReturnRef.current === shown;
+        const sessionId = picked ?? changesPinnedId;
+        const showChoice = async () => {
+          const { openWorkspaceReview } = await import("./reviewOpen");
+          const picked =
+            sessionId ?? (await openWorkspaceReview(reviewState.summaries));
+          const snapshot = picked ? getReviewSummary(picked) : undefined;
+          // No review to pick (it said why): Changes as it was left.
+          if (!picked || !snapshot || !stillShown()) return;
+          const { changesReviewChoice } = await import("./changesReviewOpen");
+          const choice = await changesReviewChoice({
+            snapshot,
+            checkoutRoot: scope.kind === "worktree" ? scope.checkoutPath : null,
+            connectionId: connectionClient.connectionId,
+            panes: store
+              .get()
+              .panes.filter(
+                (pane) => pane.workspace_id === workspace.workspace_id,
+              ),
+            sessions: reviewState.summaries.values(),
+            lastRoot: lastChangesRepo(owner),
+            changed: (mode, root) =>
+              (
+                connectionClient.call("git.diff_summary", {
+                  workspace_id: workspace.workspace_id,
+                  mode,
+                  ...(root ? { root } : {}),
+                }) as Promise<{ entries?: unknown[] }>
+              ).then(
+                (summary) => (summary.entries?.length ?? 0) > 0,
+                () => null,
+              ),
+          });
+          if (!stillShown() || !shown) return;
+          if (choice.kind === "home") {
+            const from = inspectorStateRef.current;
+            if (from) goBack(from, shown);
+            if (choice.gone) {
+              // Its folder gone: the toggle finds the workspace's own
+              // review next time, not this one again.
+              unpinChangesReview(choice.sessionId);
+              const { forgetLastReview } = await import("./reviewOpen");
+              forgetLastReview(choice.sessionId);
+              store.notify({
+                kind: "info",
+                message: choice.reason,
+                autoDismissMs: 6000,
+              });
+              return;
+            }
+            store.notify({
+              kind: "info",
+              message: choice.reason,
+              autoDismissMs: 4000,
+            });
+            showReviewHome(snapshot);
+            return;
+          }
+          setChangesGoTo({
+            ...(choice.scope ? { scope: choice.scope } : {}),
+            ...(choice.review ? { review: choice.review } : {}),
+            ...(choice.root !== undefined ? { root: choice.root } : {}),
+            ...(choice.elsewhere ? { elsewhere: true } : {}),
+            at: Date.now(),
+          });
+        };
+        void showChoice().finally(settled);
+        return;
+      }
+      // Files' Review: Changes at that file and line, shown or not.
+      if (goTo.path !== undefined || goTo.scope)
+        setChangesGoTo({ ...goTo, at: Date.now() });
+      const returnFocus =
+        document.activeElement instanceof HTMLElement &&
+        !document.activeElement.closest(".workspace-inspector-slot")
+          ? document.activeElement
+          : null;
+      if (!toggled || !onChanges) {
+        if (
+          sameOwner &&
+          current &&
+          !(current.open && current.view === "changes")
+        )
+          otherExpandedRef.current.set(owner, current.expanded);
+        reviewToggleReturnRef.current = {
+          owner,
+          open: !!current?.open && sameOwner,
+          view: sameOwner && current ? current.view : "changes",
+          expanded: sameOwner && current ? current.expanded : false,
+          focus: returnFocus,
+        };
+      } else if (returnFocus) toggled.focus = returnFocus;
+      if (!onChanges) {
+        // Focused below, on the diff rather than the view's tab.
+        openDiffViewer(workspace.workspace_id, false);
+        inspectorReturnFocusRef.current = returnFocus;
+      }
+      // Stepped aside (Cmd+K, the agent's pane, voice): expanded again.
+      const aside = reviewAsideRef.current === owner;
+      reviewAsideRef.current = null;
+      if (!onChanges || !toggled || aside) {
+        const expanded = changesExpandedRef.current.get(owner) ?? true;
+        if (inspectorStateRef.current?.expanded !== expanded)
+          setInspectorExpanded(expanded);
+      }
+      // The keys go to the diff (its cursor), once Changes has drawn it;
+      // `:novim` keeps the cursor too (only the editor is plain).
+      // A large review is drawn once read (seconds): the keys wait for it,
+      // unless the user gives them to something else meanwhile (a press,
+      // keys typed in another place than the page or the inspector).
+      const opened = inspectorStateRef.current;
+      const since = performance.now();
+      let elsewhere = false;
+      const pressed = () => {
+        elsewhere = true;
+      };
+      const typed = (event: KeyboardEvent) => {
+        const target = event.target;
+        if (
+          target instanceof Element &&
+          target !== document.body &&
+          !target.closest(".workspace-inspector-slot")
+        )
+          elsewhere = true;
+      };
+      document.addEventListener("pointerdown", pressed, true);
+      document.addEventListener("keydown", typed, true);
+      const stop = () => {
+        document.removeEventListener("pointerdown", pressed, true);
+        document.removeEventListener("keydown", typed, true);
+      };
+      const focusDiff = () => {
+        if (inspectorStateRef.current !== opened || elsewhere) return stop();
+        const target = [
+          ...document.querySelectorAll<HTMLElement>(
+            ".workspace-inspector-slot .diff-content-view[data-review-cursor]",
+          ),
+        ].find((element) => element.getClientRects().length > 0);
+        if (target) {
+          stop();
+          // A hold elsewhere (the keys given back) would pull them back.
+          reviewFocusHoldRef.current?.();
+          reviewFocusHoldRef.current = null;
+          target.focus({ preventScroll: true });
+          const slot = target.closest(".workspace-inspector-slot");
+          if (slot) reviewFocusHoldRef.current = holdFocus(target, slot);
+        } else if (performance.now() - since < REVIEW_DRAWN_WAIT_MS)
+          requestAnimationFrame(focusDiff);
+        else stop();
+      };
+      requestAnimationFrame(focusDiff);
+    },
+    [
+      closeInspector,
+      commitInspectorState,
+      connectionClient,
+      mobile,
+      openDiffViewer,
+      changesPinnedId,
+      reviewState.summaries,
+      setInspectorExpanded,
+      showReviewHome,
+      unpinChangesReview,
+    ],
+  );
+  toggleReviewInChangesRef.current = toggleReviewInChanges;
+  openReviewInChangesAtRef.current = (path, line) =>
+    toggleReviewInChanges({ path, ...(line !== undefined ? { line } : {}) });
   const keepInspectorForWorkspace = useCallback(
     (workspaceId: string, originPane?: Pane) => {
       const current = inspectorStateRef.current;
@@ -2557,7 +4323,7 @@ export default function App() {
         workspacePanes.find((pane) => pane.pane_id === activePaneId) ??
         workspacePanes.find((pane) => pane.focused);
       if (mobile && (!current?.open || current.view === "history")) {
-        activateSessionSurface(routedPane ?? null);
+        activateTerminalSurface();
         return;
       }
       const historyPane = paneHasAgentHistory(routedPane)
@@ -2580,7 +4346,6 @@ export default function App() {
       });
     },
     [
-      activateSessionSurface,
       activateTerminalSurface,
       commitInspectorState,
       connectionClient.connectionId,
@@ -2646,8 +4411,76 @@ export default function App() {
     },
     [setActiveFilePreview],
   );
+  /**
+   * `filePath` of repository `at.root` (the checkout's without one) in the
+   * workspace's Files: at a line in its source, rendered, or as Files opens
+   * a file; with `newTab`, the file shown keeps a tab of its own.
+   */
+  const openWorkspaceFile = useCallback(
+    (
+      workspaceId: string,
+      filePath: string,
+      at: {
+        line?: number;
+        rendered?: boolean;
+        root?: string;
+        newTab?: boolean;
+        lspVersionNote?: string;
+      },
+    ) => {
+      const workspace = store
+        .get()
+        .workspaces.find((candidate) => candidate.workspace_id === workspaceId);
+      if (!workspace) return;
+      // The file of the repository Changes shows, which may not be the
+      // workspace's checkout (another repository's review shown here).
+      const path = pathInRepository(
+        filePath,
+        at.root,
+        workspace.worktree?.checkout_path,
+      );
+      // A file opened from a link is kept in a tab of its own, not a
+      // preview the next file clicked in the tree replaces; with `newTab`
+      // the file shown is kept too. By the path its tab is kept by; a path
+      // relative to the pane-following root of a workspace without a
+      // checkout has none yet, and opens as a preview.
+      const scope = resourceScopeForWorkspace(
+        connectionClient.connectionId,
+        workspace,
+      );
+      const tabs = readResourceFileTabs(roamgateLocalStorage, scope);
+      const kept = keptFilePath(scope, path);
+      const shown = at.newTab ? { ...tabs, previewPath: null } : tabs;
+      writeResourceFileTabs(
+        roamgateLocalStorage,
+        scope,
+        kept === undefined ? shown : pinResourceFileTab(shown, kept),
+      );
+      // At the review's line, rendered, as the review's Open.
+      if (at.line !== undefined || at.rendered || at.lspVersionNote)
+        openInspector("files", workspaceId, {
+          entry: inspectorFileEntry(path),
+          path,
+          ...(at.line !== undefined ? { line: at.line } : {}),
+          ...(at.rendered ? { rendered: true } : {}),
+          ...(at.lspVersionNote ? { lspVersionNote: at.lspVersionNote } : {}),
+          focusInspector: true,
+        });
+      else openFileExplorerFile(workspaceId, inspectorFileEntry(path));
+    },
+    [connectionClient.connectionId, openFileExplorerFile, openInspector],
+  );
   const openDiffFileInExplorer = useCallback(
-    (entry: ActiveDiffSelection["entry"]) => {
+    (
+      entry: ActiveDiffSelection["entry"],
+      at?: {
+        line?: number;
+        rendered?: boolean;
+        root?: string;
+        newTab?: boolean;
+        lspVersionNote?: string;
+      },
+    ) => {
       const current = inspectorStateRef.current;
       if (!entry || !current) return;
       const workspace = resolveWorkspaceForScope(
@@ -2655,12 +4488,42 @@ export default function App() {
         store.get().workspaces,
       );
       if (!workspace) return;
-      openFileExplorerFile(
-        workspace.workspace_id,
-        inspectorFileEntry(entry.path),
+      // A request's review worktree follows on demand (refused when it
+      // has local changes), as from the review.
+      void import("./mrReviewFlow").then(({ checkoutForBrowsing }) =>
+        checkoutForBrowsing(workspace.workspace_id),
       );
+      openWorkspaceFile(workspace.workspace_id, entry.path, at ?? {});
     },
-    [openFileExplorerFile],
+    [openWorkspaceFile],
+  );
+  // The files the workspace's conversations link to (Review feedback's
+  // threads panel): opened in its Files.
+  const conversationFileLinks = useMemo<FileLinks | null>(() => {
+    if (!annotationWorkspace) return null;
+    const workspaceId = annotationWorkspace.workspace_id;
+    const root =
+      annotationWorkspace.worktree?.checkout_path ?? annotationWorkspace.cwd;
+    return {
+      ...(root ? { root, checkouts: [root] } : {}),
+      open: (link, how) =>
+        openWorkspaceFile(workspaceId, link.path, fileLinkAt(link, how)),
+    };
+  }, [annotationWorkspace, openWorkspaceFile]);
+  // A chat's comments link to files too (AgentHistoryDrawer, in its pane).
+  useEffect(
+    () =>
+      onFileLinkOpen((request) => {
+        if (request.connectionId !== connectionClient.connectionId)
+          return false;
+        openWorkspaceFile(
+          request.workspaceId,
+          request.link.path,
+          fileLinkAt(request.link, request),
+        );
+        return true;
+      }),
+    [connectionClient.connectionId, openWorkspaceFile],
   );
   const browseFilesForPane = useCallback(
     (pane: Pane) => {
@@ -2708,6 +4571,7 @@ export default function App() {
   const openNotificationTarget = useCallback(
     (target: NotificationTarget) => {
       if (isRangerTaskNotificationTarget(target)) {
+        setConfiguration(null);
         setAssistantTaskTarget({ ...target });
         setAnnotationsOpen(false);
         setAssistantOpen(true);
@@ -2854,6 +4718,95 @@ export default function App() {
         handleInspectorRequest,
       );
   }, [connectionClient, openInspector]);
+  // Global entries open the same inspector tabs as the sidebar. A shortcut
+  // toggles only the currently visible tab of the focused workspace.
+  const mobileViewRef = useRef(mobileView);
+  mobileViewRef.current = mobileView;
+  // The recorded timeline also works before the first workspace opens.
+  const [standaloneActivity, setStandaloneActivity] =
+    useState<ActivityInspectorRequest | null>(null);
+  useEffect(() => {
+    if (focusedWorkspaceId) setStandaloneActivity(null);
+  }, [focusedWorkspaceId]);
+  useEffect(() => {
+    const showTab = (
+      view: InspectorView,
+      toggle: boolean,
+      activityRequest?: ActivityInspectorRequest,
+    ) => {
+      const workspace = store.get().workspaces.find((each) => each.focused);
+      if (!workspace) {
+        if (activityRequest) {
+          setStandaloneActivity((current) =>
+            current && toggle ? null : activityRequest,
+          );
+          if (mobile) setMobileView("session");
+          return;
+        }
+        takeBoardOpen();
+        store.notify({
+          kind: "error",
+          message: `Cannot open ${VIEW_TABS[view].label}`,
+          detail:
+            "Open a workspace first: the board is one of its inspector's tabs.",
+        });
+        return;
+      }
+      const current = inspectorStateRef.current;
+      if (
+        toggle &&
+        current?.open &&
+        current.view === view &&
+        current.scope.workspaceId === workspace.workspace_id &&
+        (!mobile || mobileViewRef.current === view)
+      ) {
+        closeInspector();
+        return;
+      }
+      openInspector(view, workspace.workspace_id, { activityRequest });
+    };
+    const handleActivityRequest = (event: Event) => {
+      const detail = (event as CustomEvent<ActivityInspectorRequest>).detail;
+      if (detail) showTab("activity", detail.toggle, detail);
+    };
+    // Asked for while the page starts (a notification's link): kept until
+    // the workspaces are read, the board's code loaded meanwhile.
+    const stopListeningForBoardRequests = listenForBoardRequests({
+      // A page with a focused workspace answers at once, as before; one
+      // still starting waits until its workspaces are read.
+      ready: () => {
+        if (!connectionClient.isCurrent()) return false;
+        const snapshot = store.get();
+        return (
+          snapshot.workspaces.some((each) => each.focused) ||
+          (snapshot.status === "connected" && snapshot.lastRefresh > 0)
+        );
+      },
+      answer: (detail: BoardInspectorRequest) =>
+        showTab(detail.view, detail.toggle),
+      changes: (look) => store.subscribe(look),
+      waiting: preloadInspectorBoard,
+    });
+    window.addEventListener(ACTIVITY_INSPECTOR_EVENT, handleActivityRequest);
+    return () => {
+      stopListeningForBoardRequests();
+      window.removeEventListener(
+        ACTIVITY_INSPECTOR_EVENT,
+        handleActivityRequest,
+      );
+    };
+  }, [closeInspector, connectionClient, mobile, openInspector]);
+  /**
+   * The board opened a session, a workspace or a review over the inspector
+   * filling the window: it steps aside, the focus left where that went.
+   */
+  const stepInspectorAside = useCallback(() => {
+    const current = inspectorStateRef.current;
+    if (!current?.open) return;
+    inspectorReturnFocusRef.current = null;
+    commitInspectorState({ ...current, open: false });
+    if (mobile) setMobileView("session");
+  }, [commitInspectorState, mobile]);
   useEffect(() => {
     const handleAnnotationRequest = (event: Event) => {
       const detail = (event as CustomEvent<WorkspaceAnnotationRequest>).detail;
@@ -2887,13 +4840,7 @@ export default function App() {
         connectionClient.connectionId,
         workspace,
       );
-      setAnnotationDraftScope(scope, true, annotation.paneId);
-      updateAnnotationDraft(scope, (current) =>
-        current.some((item) => item.id === annotation.id)
-          ? current
-          : [...current, annotation],
-      );
-      setFocusedAnnotationId(annotation.id);
+      void addFeedback(scope, annotation, undefined, annotation.paneId);
       annotationAwaitingFocusRef.current = workspace.focused ? null : scope;
       if (!workspace.focused) void store.focusWorkspace(workspace.workspace_id);
       if (mobile) setMobileView("annotations");
@@ -2907,12 +4854,7 @@ export default function App() {
         WORKSPACE_ANNOTATION_REQUEST_EVENT,
         handleAnnotationRequest,
       );
-  }, [
-    connectionClient,
-    mobile,
-    setAnnotationDraftScope,
-    updateAnnotationDraft,
-  ]);
+  }, [addFeedback, connectionClient, mobile, setAnnotationDraftScope]);
   useEffect(() => {
     const pending = pendingInspectorRequestRef.current;
     if (!pending) return;
@@ -2981,6 +4923,7 @@ export default function App() {
     paneJumpModifierRef.current = null;
     setPaneJumpSearch(null);
     setPaneJumpOpen(false);
+    setPaneJumpWork(false);
     if (restoreFocus && target) {
       // Wait for unmount, without stealing focus from a new user selection.
       requestAnimationFrame(() => {
@@ -2997,12 +4940,32 @@ export default function App() {
     },
     [paneJumpOptions.length],
   );
-  const commitPaneJump = useCallback(
-    (index = paneJumpIndexRef.current) => {
-      const targetPaneId = paneJumpTargetId(paneJumpOptions, index);
-      const source = paneJumpOptions[index]?.source;
-      const connectionTarget = paneJumpConnectionTarget(paneJumpOptions, index);
-      closePaneJump(!targetPaneId && !connectionTarget);
+  const activeWorkspaceId = activePane?.workspace_id;
+  /** Goes to a switcher entry's pane, remembering the round trip. */
+  const jumpToPaneEntry = useCallback(
+    (target: PaneJumpEntry | undefined) => {
+      const targetPaneId = target ? paneJumpTargetId([target], 0) : null;
+      const connectionTarget = target
+        ? paneJumpConnectionTarget([target], 0)
+        : null;
+      const source = target?.source;
+      // The pane being left, not the entry that stands for it: in workspace
+      // scope a workspace leads with the pane it was last used through.
+      const departure =
+        activePaneId && activeWorkspaceId
+          ? {
+              connectionId: s.activeConnectionId,
+              paneId: activePaneId,
+              workspaceId: activeWorkspaceId,
+            }
+          : null;
+      if (target && departure && (targetPaneId || connectionTarget)) {
+        const arrival = paneJumpLocation(target, s.activeConnectionId);
+        // Remembered so that pressing the shortcut again comes back here.
+        paneJumpRoundTripRef.current = { from: departure, to: arrival };
+        visitWorkspace(departure.connectionId, departure.workspaceId);
+        visitWorkspace(arrival.connectionId, arrival.workspaceId);
+      }
       if (!targetPaneId && !connectionTarget) return;
       if (!inspectorStateRef.current?.open) setMobileView("session");
       if (targetPaneId) {
@@ -3018,20 +4981,214 @@ export default function App() {
         );
       }
     },
-    [closePaneJump, paneJumpOptions],
+    [activePaneId, activeWorkspaceId, s.activeConnectionId, visitWorkspace],
+  );
+  const commitPaneJump = useCallback(
+    (index = paneJumpIndexRef.current) => {
+      const target = paneJumpOptions[index];
+      closePaneJump(
+        !paneJumpTargetId(paneJumpOptions, index) &&
+          !paneJumpConnectionTarget(paneJumpOptions, index),
+      );
+      // Picked on the Work board: that workspace's board, once there.
+      if (paneJumpWork && target && !target.current)
+        workJumpRef.current = paneJumpLocation(target, s.activeConnectionId);
+      jumpToPaneEntry(target);
+    },
+    [
+      closePaneJump,
+      jumpToPaneEntry,
+      paneJumpOptions,
+      paneJumpWork,
+      s.activeConnectionId,
+    ],
+  );
+  // The workspace a Work board pick went to shows its Work tab.
+  useEffect(() => {
+    const wanted = workJumpRef.current;
+    if (
+      !wanted ||
+      wanted.connectionId !== s.activeConnectionId ||
+      wanted.workspaceId !== activeWorkspaceId
+    )
+      return;
+    workJumpRef.current = null;
+    openWork(wanted.project ? { project: wanted.project } : undefined);
+  }, [s.activeConnectionId, activeWorkspaceId]);
+  // A project picked on the Work board: its coordinator's workspace, being
+  // shown, keeps the Work tab on that project.
+  useEffect(() => {
+    const follow = (event: Event) => {
+      const detail = (event as CustomEvent<WorkFollow>).detail;
+      if (detail?.connectionId && detail.workspaceId && detail.project)
+        workJumpRef.current = { ...detail };
+    };
+    window.addEventListener(WORK_FOLLOW_EVENT, follow);
+    return () => window.removeEventListener(WORK_FOLLOW_EVENT, follow);
+  }, []);
+  // The phone's workspace list searches the way the switcher does.
+  const [workspaceSearch, setWorkspaceSearch] = useState("");
+  // It opens on the recent list, the switcher's, or on the whole tree when
+  // that is what this browser showed last.
+  const [workspaceTreeShown, setWorkspaceTreeShown] = useState(
+    readWorkspaceSheetAll,
+  );
+  // Its agents idle while their side tasks run, as the tree read them.
+  const workspaceBackgroundOf = usePaneJumpBackground();
+  // The phone's workspace list: what needs the user first, with what for.
+  const workspaceAttention = useCallback(
+    (entries: PaneJumpEntry[]) =>
+      withWaitsOn(
+        needsYouFirst(entries),
+        s.activeConnectionId,
+        reviewState.prompts,
+      ),
+    [s.activeConnectionId, reviewState.prompts],
+  );
+  // Other connections' workspaces, read from the summary the tree lists them
+  // by while the phone's list is open: a connection this browser holds no
+  // session for is searched too, as on the desktop.
+  const workspaceSearchSessions = useAllServerAgentSessions(
+    mobile && mobileView === "workspaces",
+  );
+  const workspaceSearchServerEntries = useMemo(
+    () =>
+      serverSessionPaneEntries(
+        s.connections,
+        workspaceSearchSessions.snapshots,
+        s.activeConnectionId,
+        new Set(
+          connectionSessions
+            .filter((view) => !view.active && view.loaded)
+            .map((view) => view.connection.id),
+        ),
+      ),
+    [
+      connectionSessions,
+      s.activeConnectionId,
+      s.connections,
+      workspaceSearchSessions.snapshots,
+    ],
+  );
+  // The phone's recent list is the switcher's: the workspaces the user saw
+  // last first, on every connection it can reach; what needs the user shows
+  // but does not reorder them.
+  const workspaceRecentEntries = useMemo(
+    () =>
+      mobile && !workspaceTreeShown
+        ? withWaitsOn(
+            paneJumpEntries(
+              {
+                layout: s.layout,
+                panes: s.panes,
+                recentPaneIds: s.recentPaneIds,
+                tabs: s.tabs,
+                workspaces: s.workspaces,
+              },
+              activePaneId,
+              connectionSessions,
+              "workspaces",
+              {
+                activeConnectionId: s.activeConnectionId,
+                keys: workspaceHistory,
+                visitedAt: workspaceVisitedAt,
+              },
+              workspaceSearchServerEntries,
+            ),
+            s.activeConnectionId,
+            reviewState.prompts,
+          )
+        : null,
+    [
+      activePaneId,
+      connectionSessions,
+      mobile,
+      reviewState.prompts,
+      s.activeConnectionId,
+      s.layout,
+      s.panes,
+      s.recentPaneIds,
+      s.tabs,
+      s.workspaces,
+      workspaceHistory,
+      workspaceSearchServerEntries,
+      workspaceTreeShown,
+      workspaceVisitedAt,
+    ],
+  );
+  const workspaceSearchResults = useMemo(
+    () =>
+      mobile && workspaceSearch.trim()
+        ? workspaceAttention(
+            paneSearchEntries(
+              {
+                layout: s.layout,
+                panes: s.panes,
+                recentPaneIds: s.recentPaneIds,
+                tabs: s.tabs,
+                workspaces: s.workspaces,
+              },
+              workspaceSearch,
+              activePaneId,
+              connectionSessions,
+              "workspaces",
+              {
+                activeConnectionId: s.activeConnectionId,
+                keys: workspaceHistory,
+                visitedAt: workspaceVisitedAt,
+              },
+              undefined,
+              workspaceSearchServerEntries,
+            ),
+          )
+        : null,
+    [
+      activePaneId,
+      connectionSessions,
+      mobile,
+      s.activeConnectionId,
+      s.layout,
+      s.panes,
+      s.recentPaneIds,
+      s.tabs,
+      s.workspaces,
+      workspaceHistory,
+      workspaceSearch,
+      workspaceAttention,
+      workspaceSearchServerEntries,
+      workspaceVisitedAt,
+    ],
+  );
+  const paneJumpLanding = usePaneJumpLanding(
+    paneJumpOpen && paneJumpSearch !== null,
+    paneJumpOptions,
+    paneJumpIndexRef,
+    selectPaneJumpIndex,
   );
   const movePaneJumpSelection = useCallback(
     (delta: number) => {
+      paneJumpLanding.moved();
       selectPaneJumpIndex(paneJumpIndexRef.current + delta);
     },
-    [selectPaneJumpIndex],
+    [paneJumpLanding, selectPaneJumpIndex],
   );
-  const defaultPaneJumpIndex = useCallback(() => {
-    const previousPaneIndex = paneJumpOptions.findIndex(
-      (entry) => !entry.current,
-    );
-    return previousPaneIndex >= 0 ? previousPaneIndex : 0;
-  }, [paneJumpOptions]);
+  const pickPaneJumpIndex = useCallback(
+    (index: number) => {
+      paneJumpLanding.moved();
+      selectPaneJumpIndex(index);
+    },
+    [paneJumpLanding, selectPaneJumpIndex],
+  );
+  const defaultPaneJumpIndex = useCallback(
+    () =>
+      paneJumpDefaultIndex(
+        paneJumpOptions,
+        s.activeConnectionId,
+        paneJumpRoundTripRef.current,
+        paneJumpScope,
+      ),
+    [paneJumpOptions, paneJumpScope, s.activeConnectionId],
+  );
   // Typed search drops the held modifier: releasing it must keep the list open
   // instead of committing the way the recent switcher does.
   const openPaneJumpSearch = useCallback(() => {
@@ -3046,15 +5203,25 @@ export default function App() {
     setPaneJumpSearch("");
     setPaneJumpOpen(true);
   }, [paneJumpOptions.length]);
-  const changePaneJumpSearch = useCallback((value: string) => {
-    paneJumpIndexRef.current = 0;
-    setPaneJumpIndex(0);
-    setPaneJumpSearch(value);
-  }, []);
+  // The count's button: Find, showing only what needs the user.
+  const openNeedsYou = useCallback(() => {
+    openPaneJumpSearch();
+    setPaneJumpSearch(NEEDS_YOU_QUERY);
+  }, [openPaneJumpSearch]);
+  const changePaneJumpSearch = useCallback(
+    (value: string) => {
+      paneJumpLanding.land();
+      paneJumpIndexRef.current = 0;
+      setPaneJumpIndex(0);
+      setPaneJumpSearch(value);
+    },
+    [paneJumpLanding],
+  );
 
   useLayoutEffect(() => {
     if (resourceRuntimeKeyRef.current === resourceUiKey) return;
     resourceRuntimeKeyRef.current = resourceUiKey;
+    setConfiguration(null);
     fileQuickOpenRequestRef.current += 1;
     pendingInspectorRequestRef.current = null;
     inspectorReturnFocusRef.current = null;
@@ -3078,10 +5245,27 @@ export default function App() {
     store.init();
   }, []);
   useEffect(() => startFrontendFreshness(), []);
-  const freshnessNotice = useSyncExternalStore(
+  const freshness = useSyncExternalStore(
     subscribeFrontendFreshness,
-    frontendFreshnessNotice,
+    frontendFreshnessState,
   );
+  // Dismissed, the notice comes back after a while: the page still runs
+  // the old build.
+  const [freshnessHiddenUntil, setFreshnessHiddenUntil] = useState(0);
+  useEffect(() => {
+    if (!freshnessHiddenUntil) return;
+    const timer = window.setTimeout(
+      () => setFreshnessHiddenUntil(0),
+      Math.max(0, freshnessHiddenUntil - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [freshnessHiddenUntil]);
+  const freshnessNotice =
+    freshness.stale && freshness.notice && !freshnessHiddenUntil
+      ? freshness.notice
+      : null;
+  const hideFreshnessNotice = () =>
+    setFreshnessHiddenUntil(Date.now() + FRESHNESS_NOTICE_SNOOZE_MS);
   useEffect(() => {
     if (!mobile) return;
     const current = inspectorStateRef.current;
@@ -3118,9 +5302,9 @@ export default function App() {
     }
     if (mobileView !== "session") return;
     restoredMobileSessionRef.current = mobileSessionKey;
-    activateSessionSurface();
+    activateTerminalSurface();
   }, [
-    activateSessionSurface,
+    activateTerminalSurface,
     activePaneId,
     annotationsOpen,
     assistantOpen,
@@ -3191,6 +5375,15 @@ export default function App() {
     const switched = inspectorFollowedRef.current !== followed;
     inspectorFollowedRef.current = followed;
     const current = inspectorStateRef.current;
+    // Shown for a project picked on the Work board: its Work tab is asked
+    // for once there, whatever this workspace had shown.
+    const jump = workJumpRef.current;
+    if (
+      jump?.project &&
+      jump.connectionId === connectionClient.connectionId &&
+      jump.workspaceId === focusedWorkspace.workspace_id
+    )
+      return;
     if (current?.open) {
       const routedWorkspace = resolveWorkspaceForScope(
         current.scope,
@@ -3248,7 +5441,7 @@ export default function App() {
       workspacePanes.find((pane) => pane.pane_id === activePaneId) ??
       workspacePanes.find((pane) => pane.focused);
     if (mobile) {
-      activateSessionSurface(routedPane ?? null);
+      activateTerminalSurface();
       return;
     }
     const historyPane = paneHasAgentHistory(routedPane)
@@ -3256,15 +5449,7 @@ export default function App() {
       : workspacePanes.find(paneHasAgentHistory);
     if (!historyPane || historyPane.pane_id === current.originPaneId) return;
     commitInspectorState({ ...current, originPaneId: historyPane.pane_id });
-  }, [activateSessionSurface, commitInspectorState, mobile, s]);
-  // Search keeps the current pane listed for context, but focusing it is a
-  // no-op, so selection lands on the first entry a jump can actually reach.
-  useEffect(() => {
-    if (!paneJumpOpen || paneJumpSearch === null) return;
-    if (!paneJumpOptions[paneJumpIndexRef.current]?.current) return;
-    const target = paneJumpOptions.findIndex((entry) => !entry.current);
-    if (target >= 0) selectPaneJumpIndex(target);
-  }, [paneJumpOpen, paneJumpOptions, paneJumpSearch, selectPaneJumpIndex]);
+  }, [activateTerminalSurface, commitInspectorState, mobile, s]);
   useEffect(() => {
     if (paneJumpOpen && paneJumpSearch === null && paneJumpOptions.length === 0)
       closePaneJump();
@@ -3343,9 +5528,32 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (configuration) {
+        if (
+          e.key === "Escape" &&
+          document.querySelector(".configuration-loading")
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          closeConfiguration();
+        }
+        return;
+      }
+      // The review has its own keys (Esc included); see reviewKeyRoute for
+      // the app's shortcuts that reach past it.
+      // The reviews panel has its own keys (Esc, j/k...) while focused;
+      // the app's shortcuts that reach past the review reach past it too.
+      if (
+        (e.target as HTMLElement | null)?.closest?.(".mr-reviews-panel") &&
+        reviewKeyRoute(
+          (id) => shortcutMatches(e, id),
+          store.get().overlayOpen,
+        ) === "review"
+      )
+        return;
       if (
         document.querySelector(
-          ".modal-backdrop, .command-popover, .context-menu, .task-inbox-popover",
+          ".modal-backdrop, .agent-tasks-backdrop, .command-popover, .context-menu, .task-inbox-popover",
         ) ||
         document.getElementById(CONFIG_MENU_ID)
       )
@@ -3426,7 +5634,7 @@ export default function App() {
       }
       const paneJumpShortcut = shortcutMatches(e, "panes.recent");
       if (paneJumpShortcut) {
-        if (blocksNavigationShortcuts(e.target)) return;
+        if (blocksNavigationShortcuts(e.target, e)) return;
         if (paneJumpOptions.length === 0) return;
         e.preventDefault();
         e.stopPropagation();
@@ -3446,10 +5654,54 @@ export default function App() {
         return;
       }
       if (shortcutMatches(e, "panes.search")) {
-        if (blocksNavigationShortcuts(e.target)) return;
+        if (blocksNavigationShortcuts(e.target, e)) return;
         e.preventDefault();
         e.stopPropagation();
+        // On the Work board: the workspaces' boards to switch to.
+        setPaneJumpWork(workTabShownRef.current);
         openPaneJumpSearch();
+        return;
+      }
+      if (
+        shortcutMatches(e, "activity.open") &&
+        !blocksNavigationShortcuts(e.target, e)
+      ) {
+        handleActivityShortcut(e);
+        return;
+      }
+      if (
+        shortcutMatches(e, "usage.open") &&
+        !blocksNavigationShortcuts(e.target, e)
+      ) {
+        handleUsageShortcut(e);
+        return;
+      }
+      if (
+        shortcutMatches(e, "reviews.inbox") &&
+        !blocksNavigationShortcuts(e.target, e)
+      ) {
+        handleMrReviewsShortcut(e);
+        return;
+      }
+      if (
+        shortcutMatches(e, "work.board") &&
+        !blocksNavigationShortcuts(e.target, e)
+      ) {
+        handleWorkShortcut(e);
+        return;
+      }
+      if (shortcutMatches(e, "companion.call")) {
+        if (!voiceFronting()) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) callCompanion();
+        return;
+      }
+      if (shortcutMatches(e, "companion.ask")) {
+        if (!voiceFronting()) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) askCompanion();
         return;
       }
       if (shortcutMatches(e, "shortcuts.show")) {
@@ -3470,7 +5722,7 @@ export default function App() {
         if (
           document.getElementById(CONFIG_MENU_ID) ||
           document.querySelector(
-            ".context-menu, .command-popover, .modal-backdrop",
+            ".context-menu, .command-popover, .modal-backdrop, .agent-tasks-backdrop",
           )
         ) {
           return;
@@ -3479,8 +5731,13 @@ export default function App() {
         const canDismissUpdate =
           current.updateInfo?.update_available && !current.updateInstalling;
         if (current.notice || canDismissUpdate) {
-          e.preventDefault();
-          e.stopPropagation();
+          // In a field (a comment box, a prompt) Esc is the field's too:
+          // taken here, a notice left by a `:` command cost the comment
+          // box's first Esc.
+          if (!isEditableElement(e.target)) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
           if (current.notice) store.clearNotice();
           if (canDismissUpdate) store.dismissUpdate();
           return;
@@ -3492,7 +5749,7 @@ export default function App() {
         e.preventDefault();
         e.stopPropagation();
         if (
-          blocksNavigationShortcuts(e.target) ||
+          blocksNavigationShortcuts(e.target, e) ||
           document.querySelector(".modal-backdrop")
         ) {
           return;
@@ -3513,6 +5770,24 @@ export default function App() {
           return;
         }
 
+        const overlayTab = current.overlayOpen
+          ? current.overlayTabs.find(
+              (tab) => tab.workspace_id === focusedWorkspace.workspace_id,
+            )
+          : undefined;
+        if (tabAction === "close" && overlayTab) {
+          // Closes the overlay's pane, or the overlay tab with its last.
+          const target = closeShortcutTarget(
+            overlayTab.tab_id,
+            current.overlayPanes,
+            overlayActivePaneId(current),
+          );
+          if (target?.type === "pane") requestClosePane(target.id);
+          else if (target?.type === "tab") requestCloseTab(target.id);
+          return;
+        }
+        // Moving to another tab puts the overlay away.
+        if (overlayTab) void store.hideOverlay();
         const tabs = current.tabs.filter(
           (tab) => tab.workspace_id === focusedWorkspace.workspace_id,
         );
@@ -3543,35 +5818,32 @@ export default function App() {
         store.focusTab(targetTabId);
         return;
       }
-      const pluginAction = pluginActionShortcut(e);
-      if (pluginAction) {
-        e.preventDefault();
-        e.stopPropagation();
-        // Typing into the popup's own terminal never reaches here, since
-        // isEditableElement stops at the xterm textarea. An agent chat's
-        // message box lets it through.
+      if (shortcutMatches(e, "overlay.fullscreen")) {
+        // Only while the overlay shows; otherwise the key is the shell's.
         if (
-          blocksNavigationShortcuts(e.target) ||
+          store.get().overlayOpen &&
+          !blocksNavigationShortcuts(e.target, e) &&
+          !document.querySelector(".modal-backdrop")
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!e.repeat) requestOverlayFullscreenToggle();
+          return;
+        }
+      }
+      if (shortcutMatches(e, "overlay.toggle")) {
+        // Typing into a terminal reaches here, since isEditableElement
+        // stops at the xterm textarea; so the same key hides the overlay
+        // from its own shell.
+        if (
+          blocksNavigationShortcuts(e.target, e) ||
           document.querySelector(".modal-backdrop")
         ) {
           return;
         }
-        if (e.repeat) return;
-        const current = store.get();
-        const layoutActivePaneId = activePaneIdForSnapshot(current);
-        const activePane = current.panes.find(
-          (pane) => pane.pane_id === layoutActivePaneId,
-        );
-        // Hide-or-open is resolved against Herdr, not this client's popup
-        // state, which a Space switch can leave stale. See togglePluginPopup.
-        void store.togglePluginPopup(
-          pluginAction.pluginId,
-          pluginAction.actionId,
-          {
-            workspace_id: activePane?.workspace_id,
-            focused_pane_cwd: activePane?.foreground_cwd ?? activePane?.cwd,
-          },
-        );
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) toggleOverlayTab();
         return;
       }
       const paneAction = paneShortcutAction(e);
@@ -3579,7 +5851,7 @@ export default function App() {
         e.preventDefault();
         e.stopPropagation();
         if (
-          blocksNavigationShortcuts(e.target) ||
+          blocksNavigationShortcuts(e.target, e) ||
           document.querySelector(".modal-backdrop")
         ) {
           return;
@@ -3592,10 +5864,17 @@ export default function App() {
           current.tabs.find(
             (tab) => tab.tab_id === focusedWorkspace?.active_tab_id,
           ) ?? current.tabs.find((tab) => tab.focused);
+        // The overlay, while shown, takes the pane keys for its own tab.
+        const overlayPaneId = overlayActivePaneId(current);
         // Resolve the selection only while it belongs to the visible layout,
         // then fall back to tab-local panes like the command menu does.
         const layoutActivePaneId = activePaneIdForSnapshot(current);
         const activePane =
+          (current.overlayOpen
+            ? current.overlayPanes.find(
+                (pane) => pane.pane_id === overlayPaneId,
+              )
+            : undefined) ??
           current.panes.find((pane) => pane.pane_id === layoutActivePaneId) ??
           current.panes.find(
             (pane) => pane.tab_id === activeTab?.tab_id && pane.focused,
@@ -3618,7 +5897,7 @@ export default function App() {
       }
       const tabIndex = tabShortcutIndex(e);
       if (tabIndex !== null) {
-        if (blocksNavigationShortcuts(e.target)) return;
+        if (blocksNavigationShortcuts(e.target, e)) return;
         const current = store.get();
         const focusedWorkspace = current.workspaces.find((w) => w.focused);
         // Number shortcuts address tab-strip positions, pinned tabs first.
@@ -3632,18 +5911,19 @@ export default function App() {
         if (!targetTab) return;
         e.preventDefault();
         e.stopPropagation();
+        if (current.overlayOpen) void store.hideOverlay();
         store.focusTab(targetTab.tab_id);
         return;
       }
       if (isWorkspaceInspectorShortcut(e)) {
-        if (isEditableElement(e.target)) return;
+        if (blocksAppShortcut(e)) return;
         e.preventDefault();
         e.stopPropagation();
         toggleWorkspaceInspector();
         return;
       }
       if (shortcutMatches(e, "inspector.expand")) {
-        if (mobile || isEditableElement(e.target)) return;
+        if (mobile || blocksAppShortcut(e)) return;
         e.preventDefault();
         e.stopPropagation();
         if (e.repeat) return;
@@ -3653,14 +5933,30 @@ export default function App() {
         return;
       }
       if (shortcutMatches(e, "annotations.toggle")) {
-        if (isEditableElement(e.target)) return;
+        if (blocksAppShortcut(e)) return;
         e.preventDefault();
         e.stopPropagation();
         if (!e.repeat) toggleAnnotations();
         return;
       }
+      if (shortcutMatches(e, "reviews.list")) {
+        if (blocksNavigationShortcuts(e.target, e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        // The Reviews tab's Local reviews; the review keeps its place in
+        // Changes.
+        if (!e.repeat) toggleLocalReviews();
+        return;
+      }
+      if (shortcutMatches(e, "review.toggle")) {
+        if (blocksNavigationShortcuts(e.target, e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) void toggleReviewRef.current();
+        return;
+      }
+      // Its chord types nothing, so it works from any text box too.
       if (shortcutMatches(e, "assistant.toggle")) {
-        if (isEditableElement(e.target)) return;
         e.preventDefault();
         e.stopPropagation();
         if (!e.repeat) toggleAssistant();
@@ -3668,7 +5964,7 @@ export default function App() {
       }
       const fileExplorerShortcut = shortcutMatches(e, "files.toggle");
       if (fileExplorerShortcut) {
-        if (isEditableElement(e.target)) return;
+        if (blocksAppShortcut(e)) return;
         e.preventDefault();
         e.stopPropagation();
         toggleFileExplorer();
@@ -3676,7 +5972,7 @@ export default function App() {
       }
       const workspacesShortcut = shortcutMatches(e, "workspaces.open");
       if (workspacesShortcut) {
-        if (blocksNavigationShortcuts(e.target)) return;
+        if (blocksNavigationShortcuts(e.target, e)) return;
         e.preventDefault();
         e.stopPropagation();
         openWorkspaces();
@@ -3684,14 +5980,14 @@ export default function App() {
       }
       const diffViewerShortcut = shortcutMatches(e, "diff.toggle");
       if (diffViewerShortcut) {
-        if (isEditableElement(e.target)) return;
+        if (blocksAppShortcut(e)) return;
         e.preventDefault();
         e.stopPropagation();
         toggleDiffViewer();
         return;
       }
       if (shortcutMatches(e, "zen.toggle")) {
-        if (isEditableElement(e.target)) return;
+        if (blocksAppShortcut(e)) return;
         e.preventDefault();
         e.stopPropagation();
         toggleZenMode();
@@ -3699,7 +5995,7 @@ export default function App() {
       }
       if (
         !shortcutMatches(e, "sidebar.toggle") ||
-        blocksNavigationShortcuts(e.target)
+        blocksNavigationShortcuts(e.target, e)
       )
         return;
       e.preventDefault();
@@ -3726,8 +6022,10 @@ export default function App() {
     };
   }, [
     activateTerminalSurface,
+    closeConfiguration,
     closePaneJump,
     commitPaneJump,
+    configuration,
     defaultPaneJumpIndex,
     movePaneJumpSelection,
     mobile,
@@ -3743,6 +6041,7 @@ export default function App() {
     toggleAssistant,
     toggleDiffViewer,
     toggleFileExplorer,
+    toggleOverlayTab,
     toggleSidebar,
     toggleWorkspaceInspector,
     toggleZenMode,
@@ -3908,7 +6207,7 @@ export default function App() {
         const stage = inspectorStageRef.current;
         const size =
           stage &&
-          ((dock === "right" && stage.clientWidth >= 1000) ||
+          ((dock === "right" && stage.clientWidth >= INSPECTOR_DOCK_WIDTH) ||
             (dock === "bottom" && stage.clientHeight > 0))
             ? Math.min(
                 preferredSize,
@@ -3962,6 +6261,7 @@ export default function App() {
     // mobile/desktop layout switches instead.
     window.dispatchEvent(new Event(LAYOUT_CHANGE_EVENT));
   }, [sidebarHidden]);
+  // The review opens beside the workspace list when it is shown, not over it.
   useEffect(() => {
     const normalizedWidth = normalizeSidebarWidth(sidebarWidth);
     if (normalizedWidth !== sidebarWidth) {
@@ -3977,10 +6277,22 @@ export default function App() {
     if (view === "history" && !paneHasAgentHistory(inspectorHistoryPane)) {
       return;
     }
+    // Changes keeps its own size.
+    let expanded = current.expanded;
+    if ((view === "changes") !== (current.view === "changes")) {
+      const owner = resourceOwnerKey(current.scope);
+      const [leaving, entering] =
+        view === "changes"
+          ? [otherExpandedRef, changesExpandedRef]
+          : [changesExpandedRef, otherExpandedRef];
+      leaving.current.set(owner, current.expanded);
+      expanded = entering.current.get(owner) ?? current.expanded;
+    }
     const next = {
       ...current,
       open: true,
       view,
+      expanded,
       originPaneId:
         view === "history"
           ? inspectorHistoryPane?.pane_id
@@ -3989,7 +6301,6 @@ export default function App() {
     commitInspectorState(next);
     writeInspectorPreferences(roamgateLocalStorage, next);
     if (mobile) setMobileView(view);
-    if (view === "history") rememberMobileAgentView("chat");
   };
   const setInspectorDock = (dock: InspectorDock) => {
     const current = inspectorStateRef.current;
@@ -4106,7 +6417,8 @@ export default function App() {
   const startResize = (e: React.PointerEvent) => {
     e.preventDefault();
     const startX = e.clientX;
-    const startW = sidebarWidth;
+    const startW =
+      e.currentTarget.previousElementSibling?.clientWidth || sidebarWidth;
     const onMove = (ev: PointerEvent) => {
       const w = Math.min(
         MAX_SIDEBAR,
@@ -4121,24 +6433,73 @@ export default function App() {
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
   };
+  const showWorkspaceView = (view: InspectorView | "session") => {
+    if (
+      view === "session" ||
+      (inspectorState?.open && inspectorState.view === view)
+    ) {
+      // Keep the current tab, even if the user changed it while docked.
+      stepInspectorAside();
+      activateTerminalSurface();
+      return;
+    }
+    if (view === "history") {
+      setAgentHistoryInspectorOpen(true);
+    } else if (
+      inspectorState?.open &&
+      inspectorWorkspace?.workspace_id === focusedWorkspaceId
+    ) {
+      // Preserve the inspector's file selection and each view's expansion.
+      setInspectorView(view);
+      const next = inspectorStateRef.current;
+      if (next) {
+        inspectorReturnFocusRef.current =
+          document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+        inspectorFocusRequestRef.current = {
+          state: next,
+          source: document.activeElement,
+        };
+        requestAnimationFrame(finishInspectorFocus);
+      }
+    } else {
+      openInspector(view);
+    }
+  };
   const showMobileChat = () => {
     setMobileMoreOpen(false);
     setMobileTabSheetOpen(false);
-    rememberMobileAgentView("chat");
-    if (historyInspectorOpen) setMobileView("history");
-    else setAgentHistoryInspectorOpen(true);
+    // The Chat button switches the agent pane between its chat and its
+    // terminal, the History drawer giving way to the pane's own chat.
+    if (activePane && activePaneHasAgent && !historyInspectorVisible) {
+      // A Claude pane's chat is its conversation mode: on a terminal-mode
+      // one, Chat offers the switch; on its chat, it shows it.
+      if (activeModeBound) {
+        if (!activePaneChat) offerActiveModeSwitch("conversation");
+      } else
+        setPaneView(
+          s.activeConnectionId,
+          activePane.pane_id,
+          activePaneChat && mobileView === "session" ? "terminal" : "chat",
+        );
+      activateTerminalSurface();
+    } else setAgentHistoryInspectorOpen(true);
   };
+  const mobileChatShown =
+    historyInspectorVisible ||
+    (activePaneHasAgent && activePaneChat && mobileView === "session");
   const mobileChatButton = (
     <button
       type="button"
-      className={`mobile-chat-button ${historyInspectorVisible ? "active" : ""}`}
+      className={`mobile-chat-button ${mobileChatShown ? "active" : ""}`}
       title={
         activePaneHasAgent || historyInspectorOpen
           ? "Read and reply in Chat"
           : "Select an agent pane to use Chat"
       }
       aria-label="Show agent message history"
-      aria-pressed={historyInspectorVisible}
+      aria-pressed={mobileChatShown}
       disabled={!activePaneHasAgent && !historyInspectorOpen}
       onPointerDown={blurActiveInput}
       onClick={showMobileChat}
@@ -4153,7 +6514,7 @@ export default function App() {
       className={
         mobile
           ? `assistant-entry ${assistantVisible ? "active" : ""}`
-          : `topbar-button assistant-entry ${assistantVisible ? "is-active" : ""}`
+          : "topbar-button assistant-entry"
       }
       title={shortcutTitle("Ranger", "assistant.toggle")}
       aria-label={
@@ -4166,8 +6527,8 @@ export default function App() {
       onPointerDown={mobile ? blurActiveInput : undefined}
       onClick={toggleAssistant}
     >
-      <Compass size={mobile ? 16 : 15} aria-hidden="true" />
-      <span className={mobile ? "mobile-nav-label" : "topbar-action-label"}>
+      <Compass size={mobile ? 16 : 18} aria-hidden="true" />
+      <span className={mobile ? "mobile-nav-label" : "ranger-label"}>
         Ranger
       </span>
       {assistantSnapshot?.running ||
@@ -4176,37 +6537,62 @@ export default function App() {
       ) : null}
     </button>
   );
+  const zenIsland = <ZenIsland onExit={() => applyZenMode(false)} />;
   const taskInboxEntry = (
     <button
       type="button"
-      className={mobile ? undefined : "topbar-button"}
+      className={
+        mobile ? "task-inbox-trigger" : "topbar-button task-inbox-trigger"
+      }
       title="Task inbox"
-      aria-label="Open task inbox"
+      aria-label={
+        unreadTaskCount ? `Task inbox, ${unreadTaskCount} unread` : "Task inbox"
+      }
       aria-haspopup="dialog"
       onPointerDown={mobile ? blurActiveInput : undefined}
       onClick={mobile ? () => setTaskInboxOpen(true) : undefined}
     >
-      <Inbox size={16} aria-hidden="true" />
-      <span className={mobile ? "mobile-nav-label" : "topbar-action-label"}>
-        {mobile ? "Task inbox" : "Inbox"}
-      </span>
+      <Inbox size={mobile ? 16 : 18} aria-hidden="true" />
+      {mobile ? <span className="mobile-nav-label">Task inbox</span> : null}
+      {unreadTaskCount ? (
+        <span className="task-inbox-badge" aria-hidden="true">
+          {unreadTaskCount}
+        </span>
+      ) : null}
     </button>
   );
-  const taskInboxPopover = taskInboxOpen ? (
+  const taskInboxPopover = (
     <Suspense fallback={null}>
-      <TaskInboxPopover
+      <TaskInbox
+        open={taskInboxOpen}
+        unreadCount={unreadTaskCount}
+        onUnreadCountChange={setUnreadTaskCount}
         returnFocusTo={mobile ? mobileMoreButtonRef : undefined}
         onClose={closeTaskInbox}
         onOpenTask={openInboxTask}
       />
     </Suspense>
+  );
+  const viewNavigation = focusedWorkspace ? (
+    <WorkspaceNavigation
+      workspace={focusedWorkspace}
+      active={inspectorState?.open ? inspectorState.view : "session"}
+      chat={activePaneChat}
+      historyAvailable={paneHasAgentHistory(activePane)}
+      workCount={workForYou}
+      workTitle={workBadgeTitle(workBadge)}
+      onSelect={showWorkspaceView}
+    />
   ) : null;
   const sessionPanelOpen = useSessionPanelOpen();
-  return (
+  // Preserve terminal surfaces, drafts and scroll positions while settings are open.
+  const workspace = (
     <div
+      inert={configuration !== null}
       className={`app ${sidebarHidden && !mobile ? "sidebar-hidden" : ""} ${
         zenMode && !mobile ? "zen" : ""
       } ${zenMode && mobile ? "phone-zen" : ""} ${mobile && assistantVisible ? "assistant-view" : ""}`}
+      style={{ "--sidebar-width": sidebarWidth + "px" } as React.CSSProperties}
       data-mobile-more={mobile && mobileMoreOpen ? "open" : undefined}
     >
       <ActionRail mobile={mobile} zen={zenMode}>
@@ -4221,82 +6607,96 @@ export default function App() {
               alt=""
             />
             <span className="brand-title">Roamgate</span>
-            <span className="brand-version">v{packageJson.version}</span>
           </div>
-          <ConnectionSwitcher side={mobile ? undefined : "left"} />
-        </div>
-        <div className="topbar-actions">
           {!mobile ? (
-            <div className="topbar-command-group topbar-activity">
+            <button
+              type="button"
+              className="topbar-button sidebar-toggle"
+              title={shortcutTitle("Toggle sidebar", "sidebar.toggle")}
+              aria-label={sidebarHidden ? "Show sidebar" : "Hide sidebar"}
+              aria-pressed={sidebarHidden}
+              onClick={toggleSidebar}
+            >
+              <PanelLeft size={17} />
+            </button>
+          ) : null}
+        </div>
+        <div className="topbar-context">
+          <ConnectionSwitcher side={mobile ? undefined : "left"} />
+          {focusedWorkspace ? (
+            <button
+              type="button"
+              className="topbar-button workspace-switch"
+              title={
+                mobile
+                  ? "Workspaces"
+                  : shortcutTitle("Find a pane or workspace", "panes.search")
+              }
+              onClick={
+                mobile
+                  ? mobileView === "workspaces"
+                    ? hideWorkspaceSearch
+                    : openWorkspaces
+                  : openPaneJumpSearch
+              }
+              disabled={!mobile && paneJumpOptions.length === 0}
+            >
+              <span>{workspaceDisplayName(focusedWorkspace)}</span>
+              <ChevronDown size={14} aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+        <CommandCombobox
+          key={`${resourceUiKey}:commands`}
+          onCreateWorkspace={() =>
+            setCreateWorkspaceScope(
+              roamgateLocalStorage.getItem(AGENT_LIST_SCOPE_STORAGE_KEY) ===
+                "all",
+            )
+          }
+          onOpenFileExplorer={openFileExplorer}
+          onOpenFile={openFileExplorerFile}
+          onOpenDiffViewer={openDiffViewer}
+          onShowShortcuts={mobile ? undefined : openShortcutCheatSheet}
+          side={mobile ? undefined : "left"}
+        />
+        <div className="topbar-actions">
+          <SessionPanelButton />
+          <NodeHomeStatus />
+          <UsageChip compact={mobile} />
+          {needsYouCount ? (
+            <button
+              type="button"
+              className="topbar-button needs-you-button"
+              title="The agents that need you: blocked or done since you looked"
+              onClick={openNeedsYou}
+            >
+              <span className="needs-you-mark" aria-hidden="true" />
+              {needsYouCount}
+              {mobile ? null : ` need${needsYouCount === 1 ? "s" : ""} you`}
+            </button>
+          ) : null}
+          <CompanionChip />
+          {!mobile ? (
+            <>
               {assistantEntry}
               <Popover open={taskInboxOpen} onOpenChange={setTaskInboxOpen}>
                 <PopoverTrigger asChild>{taskInboxEntry}</PopoverTrigger>
                 {taskInboxPopover}
               </Popover>
-            </div>
+            </>
           ) : null}
-          <div className="topbar-command-group">
-            <SessionPanelButton />
-            <CommandCombobox
-              key={`${resourceUiKey}:commands`}
-              onCreateWorkspace={() =>
-                setCreateWorkspaceScope(
-                  roamgateLocalStorage.getItem(AGENT_LIST_SCOPE_STORAGE_KEY) ===
-                    "all",
-                )
-              }
-              onOpenFileExplorer={openFileExplorer}
-              onOpenFile={openFileExplorerFile}
-              onOpenDiffViewer={openDiffViewer}
-              onShowShortcuts={mobile ? undefined : openShortcutCheatSheet}
-              side={mobile ? undefined : "left"}
-            />
-            {!mobile ? (
-              <button
-                type="button"
-                className={`topbar-button topbar-shortcuts ${shortcutCheatSheetOpen ? "is-active" : ""}`}
-                aria-label="Show shortcut cheat sheet"
-                title={shortcutTitle(
-                  "Show shortcut cheat sheet",
-                  "shortcuts.show",
-                )}
-                onClick={openShortcutCheatSheet}
-              >
-                <Command size={15} aria-hidden="true" />
-                <span>Shortcuts</span>
-              </button>
-            ) : null}
-            <ConfigMenu
-              key={`${resourceUiKey}:config`}
-              theme={theme}
-              accentColor={accentColor}
-              mobileTerminalShortcuts={mobileTerminalShortcuts}
-              mobileTerminalSideShortcuts={mobileTerminalSideShortcuts}
-              terminalThemeSelection={terminalThemeSelection}
-              customTerminalThemes={customTerminalThemes}
-              onThemeChange={setTheme}
-              blackBackground={blackBackground}
-              onBlackBackgroundChange={setBlackBackground}
-              onAccentColorChange={setAccentColor}
-              uiScale={uiScale}
-              onUiScaleChange={setUiScale}
-              terminalFontScale={terminalFontScale}
-              onTerminalFontScaleChange={setTerminalFontScale}
-              terminalFontName={terminalFontName}
-              onTerminalFontNameChange={(name) =>
-                setTerminalFontName(normalizeTerminalFontFamily(name))
-              }
-              zenMode={zenMode}
-              onZenModeChange={applyZenMode}
-              onShowShortcuts={openShortcutCheatSheet}
-              onMobileTerminalShortcutsChange={setMobileTerminalShortcuts}
-              onMobileTerminalSideShortcutsChange={
-                setMobileTerminalSideShortcuts
-              }
-              onTerminalThemeSelectionChange={setTerminalThemeSelection}
-              onCustomTerminalThemesChange={setCustomTerminalThemes}
-            />
-          </div>
+          <ConfigMenu
+            key={`${resourceUiKey}:config`}
+            triggerRef={menuButtonRef}
+            onOpenConfiguration={(section) => {
+              preferencesTrigger.current = menuButtonRef.current;
+              setConfiguration(section);
+            }}
+            zenMode={zenMode}
+            onZenModeChange={applyZenMode}
+            onShowShortcuts={openShortcutCheatSheet}
+          />
         </div>
       </ActionRail>
       {sessionPanelOpen && (mobile || !zenMode) ? (
@@ -4304,26 +6704,25 @@ export default function App() {
           <SessionPanel mobile={mobile} activePaneId={activePaneId ?? null} />
         </Suspense>
       ) : null}
+      {mobile && mobileView === "session" && !zenMode ? viewNavigation : null}
+      {/* Zen hides the top bar: the call's chip, and Zen's way out, join
+          the strip so the call stays on screen without covering anything. */}
+      <CompanionStrip control={zenMode}>
+        {zenMode && !mobile ? zenIsland : null}
+      </CompanionStrip>
 
-      {zenMode && !mobile ? (
-        <button
-          type="button"
-          className="zen-island"
-          title={shortcutTitle("Exit Zen mode", "zen.toggle")}
-          aria-label={shortcutTitle("Exit Zen mode", "zen.toggle")}
-          onClick={() => applyZenMode(false)}
-        >
-          <Minimize2 size={13} />
-          <span>Exit Zen</span>
-        </button>
-      ) : null}
+      {zenMode && !mobile && !companionCallOpen ? zenIsland : null}
+
+      <Suspense fallback={null}>
+        <FieldDictation />
+      </Suspense>
 
       {mobile && mobileTabSheetOpen ? (
         <Suspense fallback={null}>
           <MobileTabSheet
             open
             onClose={() => setMobileTabSheetOpen(false)}
-            onShowSession={activateSessionSurface}
+            onShowSession={activateTerminalSurface}
           />
         </Suspense>
       ) : null}
@@ -4372,11 +6771,8 @@ export default function App() {
                 : "Show workspaces"
             }
             aria-pressed={mobileView === "workspaces"}
-            onPointerDown={blurActiveInput}
             onClick={
-              mobileView === "workspaces"
-                ? activateTerminalSurface
-                : openWorkspaces
+              mobileView === "workspaces" ? hideWorkspaceSearch : openWorkspaces
             }
           >
             <PanelTop size={16} />
@@ -4394,11 +6790,25 @@ export default function App() {
             <button
               type="button"
               className={
-                mobileView === "session" && !agentHistoryOpen ? "active" : ""
+                mobileView === "session" && !mobileChatShown ? "active" : ""
               }
               title="Terminal"
               aria-label="Show terminal session"
-              onClick={selectTerminalSurface}
+              onClick={() => {
+                // An agent pane shown as a chat shows its terminal again; a
+                // Claude chat is its conversation mode: open in terminal is
+                // the user's switch, offered.
+                if (activePane && activePaneChat) {
+                  if (activeModeBound) offerActiveModeSwitch("terminal");
+                  else
+                    setPaneView(
+                      s.activeConnectionId,
+                      activePane.pane_id,
+                      "terminal",
+                    );
+                }
+                activateTerminalSurface();
+              }}
             >
               <SquareTerminal size={16} />
               <span className="mobile-nav-label">Terminal</span>
@@ -4439,18 +6849,123 @@ export default function App() {
           <button
             type="button"
             className={mobileView === "annotations" ? "active" : ""}
-            title={shortcutTitle("Annotations", "annotations.toggle")}
-            aria-label="Show review annotations"
+            title={shortcutTitle("Threads", "annotations.toggle")}
+            aria-label="Show the workspace's threads"
             aria-pressed={annotationsOpen}
             onClick={toggleAnnotations}
           >
             <MessageSquareText size={16} />
             <span className="mobile-nav-label">
-              Annotations
+              Threads
               {annotations.length > 0 ? ` ${annotations.length}` : ""}
             </span>
           </button>
-          {activePaneHasAgent && activePane ? (
+          <button
+            type="button"
+            title={shortcutTitle("Review this branch", "review.toggle")}
+            aria-label="Review this branch"
+            onClick={() => {
+              setMobileMoreOpen(false);
+              void toggleReview();
+            }}
+          >
+            <GitPullRequestArrow size={16} />
+            <span className="mobile-nav-label">Review</span>
+          </button>
+          <button
+            type="button"
+            className={mobileView === "work" ? "active" : ""}
+            title={shortcutTitle("Work", "work.board")}
+            aria-label="Open the Work board"
+            aria-description={workBadgeTitle(workBadge)}
+            onClick={() => {
+              setMobileMoreOpen(false);
+              openWork();
+            }}
+          >
+            <ClipboardList size={16} />
+            <span className="mobile-nav-label">Work</span>
+            {workForYou > 0 ? (
+              <span className="mobile-nav-badge" aria-hidden="true">
+                {workForYou}
+              </span>
+            ) : null}
+          </button>
+          <button
+            type="button"
+            className={mobileView === "reviews" ? "active" : ""}
+            title={shortcutTitle("Reviews", "reviews.inbox")}
+            aria-label="Open the reviews inbox"
+            onClick={() => {
+              setMobileMoreOpen(false);
+              openMrReviews();
+            }}
+          >
+            <GitPullRequest size={16} />
+            <span className="mobile-nav-label">Reviews</span>
+          </button>
+          <button
+            type="button"
+            className={mobileView === "activity" ? "active" : ""}
+            title={shortcutTitle("Activity", "activity.open")}
+            aria-label="Open activity timeline"
+            onClick={() => {
+              setMobileMoreOpen(false);
+              openActivityTimeline();
+            }}
+          >
+            <Activity size={16} />
+            <span className="mobile-nav-label">Activity</span>
+          </button>
+          <button
+            type="button"
+            title={shortcutTitle("New tab", "tab.create")}
+            aria-label="New tab"
+            onClick={() => {
+              setMobileMoreOpen(false);
+              const workspace = store
+                .get()
+                .workspaces.find((each) => each.focused);
+              if (workspace)
+                void store.createTab(workspace.workspace_id, {
+                  numberedLabel: true,
+                });
+            }}
+          >
+            <SquarePlus size={16} />
+            <span className="mobile-nav-label">New tab</span>
+          </button>
+          <button
+            type="button"
+            className={s.overlayOpen ? "active" : ""}
+            title={shortcutTitle("Overlay tab", "overlay.toggle")}
+            aria-label={
+              s.overlayOpen ? "Hide the overlay tab" : "Show the overlay tab"
+            }
+            aria-pressed={s.overlayOpen}
+            onClick={() => {
+              setMobileMoreOpen(false);
+              toggleOverlayTab();
+            }}
+          >
+            <PictureInPicture2 size={16} />
+            <span className="mobile-nav-label">Overlay tab</span>
+          </button>
+          <button
+            type="button"
+            title="Settings"
+            aria-label="Settings"
+            onClick={() => {
+              setMobileMoreOpen(false);
+              openConfiguration();
+            }}
+          >
+            <Settings size={16} />
+            <span className="mobile-nav-label">Settings</span>
+          </button>
+          {/* A Claude pane's view is its mode's: this menu's own Chat and
+              Terminal are its switch, so it has no entry of its own here. */}
+          {activePaneHasAgent && activePane && !activeModeBound ? (
             <button
               type="button"
               className={activePaneChat ? "active" : ""}
@@ -4504,18 +7019,21 @@ export default function App() {
                 <Toast
                   className="toast toast-info"
                   role="status"
-                  onDismiss={dismissFrontendFreshnessNotice}
+                  onDismiss={hideFreshnessNotice}
                   notificationKey="frontend-freshness"
                 >
                   <ToastMark kind="info" />
                   <div className="toast-content">
-                    <strong>Roamgate update available</strong>
-                    <p>Waiting for {freshnessNotice}.</p>
+                    <strong>A new version of Roamgate is available</strong>
+                    <p>
+                      This page reloads once it can: it waits for{" "}
+                      {freshnessNotice}. Drafts in message boxes are kept.
+                    </p>
                     <div className="toast-actions">
                       <button
                         type="button"
                         className="toast-action primary"
-                        onClick={reloadForNewerBuild}
+                        onClick={() => reloadForNewerBuild()}
                       >
                         Reload now
                       </button>
@@ -4523,7 +7041,8 @@ export default function App() {
                   </div>
                   <CloseButton
                     variant="toast"
-                    onClick={dismissFrontendFreshnessNotice}
+                    label="Hide the new version notice for now"
+                    onClick={hideFreshnessNotice}
                   />
                 </Toast>
               ) : null}
@@ -4626,39 +7145,214 @@ export default function App() {
           )
         : null}
 
-      <div
-        className={`body mobile-view-${mobileView}`}
-        style={{ gridTemplateColumns: `${sidebarWidth}px 6px minmax(0, 1fr)` }}
-      >
+      <div className={`body mobile-view-${mobileView}`}>
         <div className="sidebar">
+          {!mobile ? viewNavigation : null}
           <div className="sidebar-content">
-            <WorkspaceTree
-              onCreateWorkspace={setCreateWorkspaceScope}
-              agentsFirst={
-                (mobile
-                  ? layoutPreferences.mobileSidebarOrder
-                  : layoutPreferences.desktopSidebarOrder) === "agents-first"
-              }
-              key={`${resourceUiKey}:workspaces`}
-              onSelect={(workspace) =>
-                keepInspectorForWorkspace(workspace.workspace_id)
-              }
-              onBrowseFiles={(workspace) =>
-                openFileExplorer(workspace.workspace_id)
-              }
-              onReviewChanges={(workspace) =>
-                openDiffViewer(workspace.workspace_id)
-              }
-              onSelectAgent={(pane) =>
-                keepInspectorForWorkspace(pane.workspace_id, pane)
-              }
-              onBrowseFilesForAgent={browseFilesForPane}
-              onReviewChangesForAgent={reviewChangesForPane}
-              onViewAgentHistory={(pane) =>
-                setAgentHistoryInspectorOpen(true, pane)
-              }
-            />
+            {mobile ? (
+              <div className="workspace-search">
+                <WorkspaceSearchField
+                  value={workspaceSearch}
+                  onChange={setWorkspaceSearch}
+                />
+                <button
+                  type="button"
+                  className={`workspace-tree-toggle${workspaceTreeShown ? " is-active" : ""}`}
+                  aria-pressed={workspaceTreeShown}
+                  aria-label={
+                    workspaceTreeShown
+                      ? "Show recent workspaces"
+                      : "Show all workspaces"
+                  }
+                  onClick={() => {
+                    setWorkspaceSearch("");
+                    saveWorkspaceSheetAll(!workspaceTreeShown);
+                    setWorkspaceTreeShown(!workspaceTreeShown);
+                  }}
+                >
+                  {workspaceTreeShown ? (
+                    <History size={18} aria-hidden="true" />
+                  ) : (
+                    <ListTree size={18} aria-hidden="true" />
+                  )}
+                  <span>{workspaceTreeShown ? "Recent" : "All"}</span>
+                </button>
+              </div>
+            ) : null}
+            {workspaceSearchResults || workspaceRecentEntries ? (
+              <div
+                className="pane-jump-list workspace-search-results"
+                role="list"
+                aria-label={
+                  workspaceSearchResults
+                    ? "Matching workspaces"
+                    : "Recent workspaces"
+                }
+              >
+                {workspaceSearchResults?.length === 0 ? (
+                  <p className="pane-jump-empty" role="status">
+                    {workspaceSearchSessions.loading
+                      ? "Searching every connection..."
+                      : "No workspace matches."}
+                  </p>
+                ) : null}
+                {(workspaceSearchResults ?? workspaceRecentEntries ?? []).map(
+                  (entry) => (
+                    <button
+                      key={entry.key}
+                      type="button"
+                      role="listitem"
+                      className={`pane-jump-item${entry.current ? " is-current" : ""}`}
+                      onClick={() => {
+                        setWorkspaceSearch("");
+                        const isFocusedWorkspace =
+                          entry.workspaceId ===
+                            focusedWorkspace?.workspace_id &&
+                          (entry.connectionId ??
+                            entry.source?.connectionId ??
+                            s.activeConnectionId) === s.activeConnectionId;
+                        if (entry.current || isFocusedWorkspace)
+                          leaveWorkspaces();
+                        else jumpToPaneEntry(entry);
+                      }}
+                    >
+                      {entry.agent ? (
+                        <span className="pane-jump-agent-identity">
+                          <AgentIcon agent={entry.agent} compact />
+                          <PaneJumpStatusDot
+                            entry={entry}
+                            background={workspaceBackgroundOf(entry)}
+                          />
+                        </span>
+                      ) : null}
+                      <span className="pane-jump-text">
+                        <span className="pane-jump-title-line">
+                          <strong>
+                            <SearchHighlight
+                              text={entry.title}
+                              positions={paneSearchHighlights(entry).title}
+                            />
+                          </strong>
+                          <ConnectionBadge
+                            label={otherConnectionLabel(
+                              entry,
+                              s.activeConnectionId,
+                              s.connections,
+                            )}
+                          />
+                          {entry.current ? (
+                            <span className="pane-jump-current-badge">
+                              Current
+                            </span>
+                          ) : null}
+                          {entry.agentStatus ? (
+                            <PaneJumpStatusLabel
+                              entry={{
+                                ...entry,
+                                agentStatus: entry.agentStatus,
+                              }}
+                              background={workspaceBackgroundOf(entry)}
+                            />
+                          ) : null}
+                        </span>
+                        <span className="pane-jump-subtitle">
+                          <span className="pane-jump-tab">
+                            <SearchHighlight
+                              text={entry.tabLabel}
+                              positions={paneSearchHighlights(entry).tabLabel}
+                            />
+                          </span>
+                          {entry.cwd ? (
+                            <span className="pane-jump-cwd">
+                              {" · "}
+                              <SearchHighlight
+                                text={entry.cwd}
+                                positions={paneSearchHighlights(entry).cwd}
+                              />
+                            </span>
+                          ) : null}
+                        </span>
+                        {entry.waitsOn ? (
+                          <span className="pane-jump-waits">
+                            {entry.waitsOn}
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
+                  ),
+                )}
+              </div>
+            ) : (
+              <WorkspaceTree
+                onCreateWorkspace={setCreateWorkspaceScope}
+                agentsFirst={
+                  (mobile
+                    ? layoutPreferences.mobileSidebarOrder
+                    : layoutPreferences.desktopSidebarOrder) === "agents-first"
+                }
+                // One tree for every connection: it follows the active one
+                // instead of being rebuilt, and refetched, at each switch.
+                key="workspaces"
+                onSelect={(workspace) =>
+                  keepInspectorForWorkspace(workspace.workspace_id)
+                }
+                onBrowseFiles={(workspace) =>
+                  openFileExplorer(workspace.workspace_id)
+                }
+                onReviewChanges={(workspace) =>
+                  openDiffViewer(workspace.workspace_id)
+                }
+                onSelectAgent={(pane) =>
+                  keepInspectorForWorkspace(pane.workspace_id, pane)
+                }
+                onBrowseFilesForAgent={browseFilesForPane}
+                onReviewChangesForAgent={reviewChangesForPane}
+                onViewAgentHistory={(pane) =>
+                  setAgentHistoryInspectorOpen(true, pane)
+                }
+              />
+            )}
           </div>
+          {!mobile ? (
+            <nav className="sidebar-footer" aria-label="Application">
+              {!focusedWorkspace && (
+                <button
+                  type="button"
+                  onClick={() => openActivityTimeline()}
+                  title={shortcutTitle("Activity", "activity.open")}
+                >
+                  <Activity size={16} /> Activity
+                </button>
+              )}
+              <button
+                type="button"
+                title={shortcutTitle("Enter Zen mode", "zen.toggle")}
+                aria-label="Enter Zen mode"
+                onClick={toggleZenMode}
+              >
+                <Focus size={16} />
+              </button>
+              <button
+                type="button"
+                title={shortcutTitle("Keyboard shortcuts", "shortcuts.show")}
+                aria-label="Keyboard shortcuts"
+                onClick={openShortcutCheatSheet}
+              >
+                <Keyboard size={17} />
+              </button>
+              <button
+                type="button"
+                title="Preferences"
+                aria-label="Preferences"
+                onClick={(event) => {
+                  preferencesTrigger.current = event.currentTarget;
+                  setConfiguration("Appearance");
+                }}
+              >
+                <Settings size={16} />
+              </button>
+            </nav>
+          ) : null}
         </div>
         <div
           className="resizer"
@@ -4674,6 +7368,7 @@ export default function App() {
             annotationCount={annotations.length}
             onToggleInspector={toggleWorkspaceInspector}
             onToggleAnnotations={toggleAnnotations}
+            onToggleReview={() => void toggleReview()}
           />
           <div
             className={`workspace-surfaces ${annotationsDocked ? "has-annotations" : ""} ${assistantDocked ? "has-assistant" : ""}`}
@@ -4686,33 +7381,58 @@ export default function App() {
                   : ""
               } ${inspectorState?.open && inspectorState.expanded ? "is-inspector-expanded" : ""}`}
             >
-              <div className="workspace-terminal-surface">
-                <TerminalPaneLayout
-                  mobileInputTarget={
-                    historyInputPending || assistantVisible
-                      ? null
-                      : mobileInputTarget
-                  }
-                  onActivateTerminalSurface={selectTerminalSurface}
+              {!focusedWorkspace && standaloneActivity ? (
+                <ActivityPanel
                   visible={!mobile || mobileView === "session"}
+                  standalone
+                  request={standaloneActivity}
+                  onClose={() => setStandaloneActivity(null)}
+                />
+              ) : (
+                <div className="workspace-terminal-surface">
+                  <TerminalPaneLayout
+                    mobileInputTarget={
+                      historyInputPending ||
+                      assistantVisible ||
+                      (mobile && s.overlayOpen)
+                        ? null
+                        : mobileInputTarget
+                    }
+                    onActivateTerminalSurface={activateTerminalSurface}
+                    visible={!mobile || mobileView === "session"}
+                    terminalTheme={terminalTheme}
+                    terminalFontFamily={terminalFontFamily}
+                    terminalFontScale={terminalFontScale}
+                    mobileShortcuts={mobileTerminalShortcuts}
+                    mobileSideShortcuts={mobileTerminalSideShortcuts}
+                    composerOpen={
+                      terminalComposerOpen &&
+                      !historyInputPending &&
+                      !assistantVisible
+                    }
+                    onComposerOpenChange={setTerminalComposerOpen}
+                    agentHistoryOpen={agentHistoryOpen}
+                    onAgentHistoryOpenChange={setAgentHistoryInspectorOpen}
+                    onOpenWorkspaceFile={handleTerminalWorkspaceFile}
+                    zenMode={zenMode && !mobile}
+                    onExitZenMode={() => applyZenMode(false)}
+                  />
+                </div>
+              )}
+              {mobile ? (
+                <OverlayTabHost
+                  sheet
+                  mobileInputTarget={mobileInputTarget}
+                  onHide={hideOverlayTab}
+                  onActivateTerminalSurface={activateTerminalSurface}
                   terminalTheme={terminalTheme}
                   terminalFontFamily={terminalFontFamily}
                   terminalFontScale={terminalFontScale}
                   mobileShortcuts={mobileTerminalShortcuts}
                   mobileSideShortcuts={mobileTerminalSideShortcuts}
-                  composerOpen={
-                    terminalComposerOpen &&
-                    !historyInputPending &&
-                    !assistantVisible
-                  }
-                  onComposerOpenChange={setTerminalComposerOpen}
-                  agentHistoryOpen={agentHistoryOpen}
-                  onAgentHistoryOpenChange={setAgentHistoryInspectorOpen}
                   onOpenWorkspaceFile={handleTerminalWorkspaceFile}
-                  zenMode={zenMode && !mobile}
-                  onExitZenMode={() => applyZenMode(false)}
                 />
-              </div>
+              ) : null}
               {inspectorState?.open && !inspectorState.expanded ? (
                 <div
                   className="workspace-inspector-resizer"
@@ -4748,8 +7468,24 @@ export default function App() {
                       key={`${resourceUiKey}:${resourceOwnerKey(inspectorState.scope)}`}
                       state={inspectorState}
                       onReady={finishInspectorFocus}
-                      annotations={readAnnotationDraft(inspectorState.scope)}
+                      annotations={[
+                        ...readAnnotationDraft(inspectorState.scope),
+                        ...inspectorFeedback.map((entry) => entry.annotation),
+                      ]}
+                      feedbackThreads={inspectorFeedbackThreads}
                       onCreateAnnotation={addAnnotation}
+                      onAddReviewImage={addReviewImage}
+                      onShowInReview={(path, line) =>
+                        void showFileInReview(path, line)
+                      }
+                      onReviewCommit={(sha) => void reviewCommit(sha)}
+                      onReviewGone={unpinChangesReview}
+                      onFocusAgentPane={(paneId) => {
+                        stepReviewAsideRef.current();
+                        void store.focusPane(paneId);
+                      }}
+                      reviewGoTo={changesGoTo}
+                      reviewOpening={changesOpening}
                       onReanchorFileAnnotations={reanchorFileAnnotations}
                       onReanchorDiffAnnotations={reanchorDiffAnnotations}
                       onEditAnnotation={(id) => {
@@ -4807,7 +7543,24 @@ export default function App() {
                       onDockChange={setInspectorDock}
                       onExpandedChange={setInspectorExpanded}
                       onClose={closeInspector}
+                      onCloseReview={(how) => {
+                        // `:q` closes the inspector when no review toggle
+                        // showed Changes; Esc then leaves it as it is.
+                        const toggled = reviewToggleReturnRef.current;
+                        const current = inspectorStateRef.current;
+                        if (
+                          toggled &&
+                          current &&
+                          toggled.owner === resourceOwnerKey(current.scope)
+                        )
+                          toggleReviewInChangesRef.current({ close: true });
+                        else if (how === "command") closeInspector();
+                      }}
+                      onShowReviews={openLocalReviews}
                       onBack={clearInspectorDetail}
+                      workForYou={workForYou}
+                      workForYouAll={workBadge.all}
+                      onStepAside={stepInspectorAside}
                     />
                   </Suspense>
                 </div>
@@ -4822,28 +7575,35 @@ export default function App() {
               agentPanes={annotationAgentPanes}
               preferredPaneId={annotationPreferredPaneId}
               busy={annotationDeliveryBusy}
+              onAddImage={addReviewImage}
               focusedAnnotationId={focusedAnnotationId}
               onClose={closeAnnotations}
-              onUpdateComment={(id, comment) =>
-                commitAnnotations((current) =>
-                  current.map((annotation) =>
-                    annotation.id === id
-                      ? { ...annotation, comment }
-                      : annotation,
-                  ),
-                )
-              }
+              onUpdateComment={(id, comment) => {
+                if (heldComments.has(id)) heldComments.edit(id, comment);
+                else
+                  commitAnnotations((current) =>
+                    current.map((annotation) =>
+                      annotation.id === id
+                        ? { ...annotation, comment }
+                        : annotation,
+                    ),
+                  );
+              }}
               onDelete={(id) => {
-                commitAnnotations((current) =>
-                  current.filter((annotation) => annotation.id !== id),
-                );
+                if (heldComments.has(id)) heldComments.remove(id);
+                else
+                  commitAnnotations((current) =>
+                    current.filter((annotation) => annotation.id !== id),
+                  );
                 if (focusedAnnotationId === id) setFocusedAnnotationId(null);
               }}
-              onMove={(id, delta) =>
-                commitAnnotations((current) =>
-                  moveReviewAnnotation(current, id, delta),
-                )
-              }
+              onMove={(id, delta) => {
+                if (heldComments.has(id)) heldComments.move(id, delta);
+                else
+                  commitAnnotations((current) =>
+                    moveReviewAnnotation(current, id, delta),
+                  );
+              }}
               onGoToAgent={
                 deliveredPaneId &&
                 annotationAgentPanes.some(
@@ -4852,9 +7612,36 @@ export default function App() {
                   ? goToDeliveredAgent
                   : undefined
               }
+              conversations={
+                annotationWorkspace && s.activeConnectionId ? (
+                  <FileLinksContext.Provider value={conversationFileLinks}>
+                    <WorkspaceConversations
+                      connectionId={s.activeConnectionId}
+                      workspaceId={annotationWorkspace.workspace_id}
+                      onGo={goToWorkspaceThread}
+                      onClose={closeAnnotations}
+                    />
+                  </FileLinksContext.Provider>
+                ) : null
+              }
+              onGo={(id) => {
+                for (const snapshot of annotationReviews.values()) {
+                  const thread = snapshot.threads.find(
+                    (each) => each.id === id,
+                  );
+                  if (thread) {
+                    goToWorkspaceThread(thread, snapshot);
+                    return;
+                  }
+                }
+                // A note the server has not taken yet: a terminal's pane.
+                const note = localAnnotations.find((each) => each.id === id);
+                if (note?.source === "terminal")
+                  void store.focusPane(note.paneId);
+              }}
               onClear={clearAnnotations}
               onCopy={() => void copyFeedback()}
-              onSend={(paneId) => void sendFeedback(paneId)}
+              onSend={(paneId, submit) => void sendFeedback(paneId, submit)}
             />
             {assistantMounted ? (
               <Suspense
@@ -4873,6 +7660,11 @@ export default function App() {
               >
                 <AssistantPanel
                   open={assistantVisible}
+                  preferencesOpen={configuration !== null}
+                  onOpenSettings={(section, trigger) => {
+                    preferencesTrigger.current = trigger;
+                    setConfiguration(section);
+                  }}
                   floating={assistantFloating && !mobile}
                   mobile={mobile}
                   mobileInputTarget={mobileInputTarget}
@@ -4894,22 +7686,28 @@ export default function App() {
             activePaneHasAgent || historyInspectorOpen ? mobileChatButton : null
           }
           tabCount={focusedWorkspaceTabCount}
+          paneCount={
+            focusedWorkspace
+              ? s.panes.filter(
+                  (pane) => pane.workspace_id === focusedWorkspace.workspace_id,
+                ).length
+              : 0
+          }
           attention={focusedWorkspaceAttention}
           tabsOpen={mobileTabSheetOpen}
           moreOpen={mobileMoreOpen}
           moreButtonRef={mobileMoreButtonRef}
           onTabsOpenChange={setMobileTabSheetOpen}
           onMoreOpenChange={setMobileMoreOpen}
+          hidden={mobileBottomBarHidden(mobileView, inspectorState)}
+          workspaces={{
+            open: mobileView === "workspaces",
+            onToggle:
+              mobileView === "workspaces"
+                ? hideWorkspaceSearch
+                : openWorkspaces,
+          }}
         />
-      ) : null}
-      {createWorkspaceScope !== null ? (
-        <Suspense fallback={null}>
-          <CreateWorkspaceDialog
-            open
-            allServers={createWorkspaceScope === true}
-            onClose={() => setCreateWorkspaceScope(null)}
-          />
-        </Suspense>
       ) : null}
       {mobile ? (
         <Popover open={taskInboxOpen} onOpenChange={setTaskInboxOpen}>
@@ -4917,18 +7715,37 @@ export default function App() {
           {taskInboxPopover}
         </Popover>
       ) : null}
+      <CreateWorkspaceDialog
+        open={createWorkspaceScope !== null}
+        allServers={createWorkspaceScope === true}
+        onClose={() => setCreateWorkspaceScope(null)}
+      />
+      <ModeSwitchDialog />
       {/* Before the tooltip layer, which shares the modal z-index. */}
       {shortcutCheatSheetOpen && !mobile ? (
         <Suspense fallback={null}>
           <ShortcutCheatSheet onClose={closeShortcutCheatSheet} />
         </Suspense>
       ) : null}
-      <GlobalTooltip />
       {viewportDebugEnabled ? (
         <Suspense fallback={null}>
           <ViewportDebugOverlay />
         </Suspense>
       ) : null}
+      {mobile ? null : (
+        <OverlayTabHost
+          sheet={false}
+          mobileInputTarget={mobileInputTarget}
+          onHide={hideOverlayTab}
+          onActivateTerminalSurface={activateTerminalSurface}
+          terminalTheme={terminalTheme}
+          terminalFontFamily={terminalFontFamily}
+          terminalFontScale={terminalFontScale}
+          mobileShortcuts={mobileTerminalShortcuts}
+          mobileSideShortcuts={mobileTerminalSideShortcuts}
+          onOpenWorkspaceFile={handleTerminalWorkspaceFile}
+        />
+      )}
       <PopupOverlay
         terminalTheme={terminalTheme}
         terminalFontFamily={terminalFontFamily}
@@ -4937,14 +7754,62 @@ export default function App() {
       {paneJumpOpen ? (
         <PaneJumpOverlay
           entries={paneJumpOptions}
+          scope={paneJumpListScope}
+          work={paneJumpWork}
           selectedIndex={paneJumpIndex}
           search={paneJumpSearch}
           onSearchChange={changePaneJumpSearch}
-          onSelectIndex={selectPaneJumpIndex}
+          onSelectIndex={pickPaneJumpIndex}
           onCommit={commitPaneJump}
           onClose={closePaneJump}
         />
       ) : null}
     </div>
+  );
+
+  return (
+    <>
+      {workspace}
+      {configuration ? (
+        <Suspense
+          fallback={
+            <main className="configuration-page configuration-loading">
+              <p role="status">Loading preferences...</p>
+              <button type="button" onClick={closeConfiguration}>
+                Back to workspace
+              </button>
+            </main>
+          }
+        >
+          <ConfigurationPage
+            initialSection={configuration}
+            onClose={closeConfiguration}
+            theme={theme}
+            accentColor={accentColor}
+            mobileTerminalShortcuts={mobileTerminalShortcuts}
+            mobileTerminalSideShortcuts={mobileTerminalSideShortcuts}
+            terminalThemeSelection={terminalThemeSelection}
+            customTerminalThemes={customTerminalThemes}
+            onThemeChange={setTheme}
+            blackBackground={blackBackground}
+            onBlackBackgroundChange={setBlackBackground}
+            onAccentColorChange={setAccentColor}
+            uiScale={uiScale}
+            onUiScaleChange={setUiScale}
+            terminalFontScale={terminalFontScale}
+            onTerminalFontScaleChange={setTerminalFontScale}
+            terminalFontName={terminalFontName}
+            onTerminalFontNameChange={(name) =>
+              setTerminalFontName(normalizeTerminalFontFamily(name))
+            }
+            onMobileTerminalShortcutsChange={setMobileTerminalShortcuts}
+            onMobileTerminalSideShortcutsChange={setMobileTerminalSideShortcuts}
+            onTerminalThemeSelectionChange={setTerminalThemeSelection}
+            onCustomTerminalThemesChange={setCustomTerminalThemes}
+          />
+        </Suspense>
+      ) : null}
+      <GlobalTooltip />
+    </>
   );
 }

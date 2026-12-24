@@ -1,0 +1,104 @@
+name: Rust
+
+# Rust Linux handles ordinary changes without the package and release jobs.
+on:
+  push:
+    branches: [main, "ci/**", "!ci/*release*"]
+  schedule:
+    - cron: "19 19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-full-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/ci/') }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  checks:
+    name: Full checks
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/ci/')
+    uses: ./.github/workflows/rust-checks.yml
+
+  targets:
+    name: Targets
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      targets: ${{ steps.targets.outputs.targets }}
+      version: ${{ steps.targets.outputs.version }}
+      packages: ${{ steps.targets.outputs.packages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: targets
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # A manual run always packages. On main only package when the
+          # packaging or installation inputs changed. Fail open to packaging
+          # when a multi-commit push put the previous tip outside the checkout.
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            case "$GITHUB_REF_NAME" in
+              ci/*package* | ci/*smoke* | ci/*full* | ci/ci-runners-*) ;;
+              ci/*) exit 0 ;;
+              main)
+                if git cat-file -e "$BEFORE" 2>/dev/null &&
+                   git diff --quiet "$BEFORE" HEAD -- xtask targets.toml \
+                     .github/actions .github/workflows/rust-target.yml \
+                     'scripts/install-*.sh' 'scripts/install-*.ps1'; then
+                  exit 0
+                fi ;;
+            esac
+          fi
+          targets=$(cargo xtask targets --json)
+          version=$(cargo xtask version --next)
+          {
+            echo "targets=$targets"
+            echo "version=$version"
+            echo "packages=true"
+          } >> "$GITHUB_OUTPUT"
+
+  web:
+    name: Web app
+    needs: targets
+    if: needs.targets.outputs.packages == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.5.0"
+          no-cache: true
+      - run: bun install --frozen-lockfile
+      - run: bun run build:web
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: web
+          path: server/public
+          if-no-files-found: error
+
+  # Each target packaged on its runner, then checked on its platform.
+  target:
+    name: ${{ matrix.target.platform }}
+    needs: [targets, web]
+    if: needs.targets.outputs.packages == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.targets.outputs.targets) }}
+    uses: ./.github/workflows/rust-target.yml
+    with:
+      target: ${{ toJSON(matrix.target) }}
+      version: ${{ needs.targets.outputs.version }}
+      artifact: rust-roamgate-${{ matrix.target.platform }}

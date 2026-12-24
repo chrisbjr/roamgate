@@ -1,0 +1,572 @@
+{
+  "description": "Usage limit stops: reading them from transcripts and the resume settings. Read by `bun test` in shared/limitResume.test.ts.",
+  "modules": { "limitResume": "shared/limitResume.ts" },
+  "cases": [
+    {
+      "name": "reads the 5-hour stop from its structured fields",
+      "group": ["usageLimitStop"],
+      "calls": [
+        {
+          "fn": "limitResume.usageLimitStop",
+          "args": [
+            {
+              "$text": [
+                "{\"type\":\"user\",\"isSidechain\":false,\"uuid\":\"fc84afc4-6fbe-484e-93b5-26f76e6305e5\",\"timestamp\":\"2026-11-07T11:02:18.555Z\",\"message\":{\"role\":\"user\",\"content\":\"Fix the tests\"},\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\"}\n{\"parentUuid\":\"90b7012a-b74e-4203-8340-7d6bdde999b9\",\"isSidechain\":false,\"type\":\"assistant\",\"uuid\":\"402350ca-9dfc-46b6-a887-85ad79ff9b0d\",\"timestamp\":\"2026-11-07T04:33:24.450Z\",\"message\":{\"id\":\"1c0152e1-0dc8-4f3b-aaaf-9b42c13cf10e\",\"model\":\"<synthetic>\",\"role\":\"assistant\",\"stop_reason\":\"stop_sequence\",\"stop_sequence\":\"\",\"type\":\"message\",\"usage\":{\"input_tokens\":0,\"output_tokens\":0},\"content\":[{\"type\":\"text\",\"text\":\"You've hit your 5-hour limit · resets 1:40am (America/Sao_Paulo)\"}]},\"requestId\":\"req_011Bx7TqLmZ4dWcN2pRv8KsY\",\"apiError\":\"usage_limit_reached\",\"apiErrorParams\":{\"rate_limit_info\":{\"status\":\"rejected\",\"resetsAt\":1794026400,\"rateLimitType\":\"five_hour\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false}},\"quotaLimits\":{\"status\":\"rejected\",\"resetsAt\":1794026400,\"rateLimitType\":\"five_hour\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false,\"unifiedRateLimitFallbackAvailable\":false},\"error\":\"rate_limit\",\"isApiErrorMessage\":true,\"apiErrorStatus\":429,\"userType\":\"external\",\"entrypoint\":\"sdk-cli\",\"cwd\":\"/Users/me/devel/sample/project\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\",\"version\":\"2.1.319\"}\n{\"type\":\"last-prompt\",\"lastPrompt\":\"Fix the tests\",\"leafUuid\":\"402350ca-9dfc-46b6-a887-85ad79ff9b0d\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\"}\n{\"type\":\"cost-state\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\",\"totalCostUSD\":12.5}\n{\"type\":\"tools-used\",\"tools\":[\"Bash\",\"Edit\"]}\n{\"type\":\"queue-operation\",\"operation\":\"enqueue\",\"timestamp\":\"2026-11-07T04:34:00.000Z\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\",\"content\":\"x\"}\n{\"type\":\"queue-operation\",\"operation\":\"dequeue\",\"timestamp\":\"2026-11-07T04:34:00.000Z\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\"}\n{\"type\":\"file-history-snapshot\",\"messageId\":\"m1\",\"snapshot\":{}}\n{\"type\":\"system\",\"subtype\":\"local_command\",\"content\":\"/usage\"}\n"
+              ]
+            }
+          ],
+          "result": {
+            "resets_at": 1794026400000,
+            "kind": "five_hour",
+            "stopped_at": 1794026004450,
+            "uuid": "402350ca-9dfc-46b6-a887-85ad79ff9b0d",
+            "message": "You've hit your 5-hour limit · resets 1:40am (America/Sao_Paulo)"
+          }
+        }
+      ]
+    },
+    {
+      "name": "reads a weekly stop the same way",
+      "group": ["usageLimitStop"],
+      "calls": [
+        {
+          "fn": "limitResume.usageLimitStop",
+          "args": [
+            {
+              "$text": [
+                "{\"parentUuid\":\"90b7012a-b74e-4203-8340-7d6bdde999b9\",\"isSidechain\":false,\"type\":\"assistant\",\"uuid\":\"402350ca-9dfc-46b6-a887-85ad79ff9b0d\",\"timestamp\":\"2026-11-07T04:33:24.450Z\",\"message\":{\"id\":\"1c0152e1-0dc8-4f3b-aaaf-9b42c13cf10e\",\"model\":\"<synthetic>\",\"role\":\"assistant\",\"stop_reason\":\"stop_sequence\",\"stop_sequence\":\"\",\"type\":\"message\",\"usage\":{\"input_tokens\":0,\"output_tokens\":0},\"content\":[{\"type\":\"text\",\"text\":\"You've hit your weekly limit · resets Nov 9, 8am (America/Sao_Paulo)\"}]},\"requestId\":\"req_011Bx7TqLmZ4dWcN2pRv8KsY\",\"apiError\":\"usage_limit_reached\",\"apiErrorParams\":{\"rate_limit_info\":{\"status\":\"rejected\",\"resetsAt\":1794222000,\"rateLimitType\":\"seven_day\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false}},\"quotaLimits\":{\"status\":\"rejected\",\"resetsAt\":1794222000,\"rateLimitType\":\"seven_day\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false,\"unifiedRateLimitFallbackAvailable\":false},\"error\":\"rate_limit\",\"isApiErrorMessage\":true,\"apiErrorStatus\":429,\"userType\":\"external\",\"entrypoint\":\"sdk-cli\",\"cwd\":\"/Users/me/devel/sample/project\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\",\"version\":\"2.1.319\"}\n"
+              ]
+            }
+          ],
+          "result": {
+            "resets_at": 1794222000000,
+            "kind": "seven_day",
+            "stopped_at": 1794026004450,
+            "uuid": "402350ca-9dfc-46b6-a887-85ad79ff9b0d",
+            "message": "You've hit your weekly limit · resets Nov 9, 8am (America/Sao_Paulo)"
+          }
+        }
+      ]
+    },
+    {
+      "name": "uses the fields, not the words",
+      "group": ["usageLimitStop"],
+      "calls": [
+        {
+          "fn": "limitResume.usageLimitStop",
+          "args": [
+            {
+              "$text": [
+                "{\"parentUuid\":\"90b7012a-b74e-4203-8340-7d6bdde999b9\",\"isSidechain\":false,\"type\":\"assistant\",\"uuid\":\"402350ca-9dfc-46b6-a887-85ad79ff9b0d\",\"timestamp\":\"2026-11-07T04:33:24.450Z\",\"message\":{\"id\":\"1c0152e1-0dc8-4f3b-aaaf-9b42c13cf10e\",\"model\":\"<synthetic>\",\"role\":\"assistant\",\"stop_reason\":\"stop_sequence\",\"stop_sequence\":\"\",\"type\":\"message\",\"usage\":{\"input_tokens\":0,\"output_tokens\":0},\"content\":[{\"type\":\"text\",\"text\":\"You've hit your limit · resets 9pm\"}]},\"requestId\":\"req_011Bx7TqLmZ4dWcN2pRv8KsY\",\"apiError\":\"usage_limit_reached\",\"apiErrorParams\":{\"rate_limit_info\":{\"status\":\"rejected\",\"resetsAt\":1794026400,\"rateLimitType\":\"five_hour\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false}},\"quotaLimits\":{\"status\":\"rejected\",\"resetsAt\":1794026400,\"rateLimitType\":\"five_hour\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false,\"unifiedRateLimitFallbackAvailable\":false},\"error\":\"rate_limit\",\"isApiErrorMessage\":true,\"apiErrorStatus\":429,\"userType\":\"external\",\"entrypoint\":\"sdk-cli\",\"cwd\":\"/Users/me/devel/sample/project\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\",\"version\":\"2.1.319\"}\n"
+              ]
+            }
+          ],
+          "result": {
+            "resets_at": 1794026400000,
+            "kind": "five_hour",
+            "stopped_at": 1794026004450,
+            "uuid": "402350ca-9dfc-46b6-a887-85ad79ff9b0d",
+            "message": "You've hit your limit · resets 9pm"
+          }
+        },
+        {
+          "fn": "limitResume.usageLimitStop",
+          "args": [
+            "{\"parentUuid\":\"90b7012a-b74e-4203-8340-7d6bdde999b9\",\"isSidechain\":false,\"type\":\"assistant\",\"uuid\":\"402350ca-9dfc-46b6-a887-85ad79ff9b0d\",\"timestamp\":\"2026-11-07T04:33:24.450Z\",\"message\":{\"id\":\"1c0152e1-0dc8-4f3b-aaaf-9b42c13cf10e\",\"model\":\"<synthetic>\",\"role\":\"assistant\",\"stop_reason\":\"stop_sequence\",\"stop_sequence\":\"\",\"type\":\"message\",\"usage\":{\"input_tokens\":0,\"output_tokens\":0},\"content\":[{\"type\":\"text\",\"text\":\"You've hit your 5-hour limit · resets 1:40am (America/Sao_Paulo)\"}]},\"requestId\":\"req_011Bx7TqLmZ4dWcN2pRv8KsY\",\"apiError\":\"usage_limit_reached\",\"error\":\"rate_limit\",\"isApiErrorMessage\":true,\"apiErrorStatus\":429,\"userType\":\"external\",\"entrypoint\":\"sdk-cli\",\"cwd\":\"/Users/me/devel/sample/project\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\",\"version\":\"2.1.319\"}\n"
+          ],
+          "result": null
+        }
+      ]
+    },
+    {
+      "name": "falls back on quotaLimits when the error params lack the info",
+      "group": ["usageLimitStop"],
+      "calls": [
+        {
+          "fn": "limitResume.usageLimitStop",
+          "args": [
+            {
+              "$text": [
+                "{\"parentUuid\":\"90b7012a-b74e-4203-8340-7d6bdde999b9\",\"isSidechain\":false,\"type\":\"assistant\",\"uuid\":\"402350ca-9dfc-46b6-a887-85ad79ff9b0d\",\"timestamp\":\"2026-11-07T04:33:24.450Z\",\"message\":{\"id\":\"1c0152e1-0dc8-4f3b-aaaf-9b42c13cf10e\",\"model\":\"<synthetic>\",\"role\":\"assistant\",\"stop_reason\":\"stop_sequence\",\"stop_sequence\":\"\",\"type\":\"message\",\"usage\":{\"input_tokens\":0,\"output_tokens\":0},\"content\":[{\"type\":\"text\",\"text\":\"You've hit your 5-hour limit · resets 1:40am (America/Sao_Paulo)\"}]},\"requestId\":\"req_011Bx7TqLmZ4dWcN2pRv8KsY\",\"apiError\":\"usage_limit_reached\",\"apiErrorParams\":{},\"quotaLimits\":{\"status\":\"rejected\",\"resetsAt\":1794026400,\"rateLimitType\":\"five_hour\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false,\"unifiedRateLimitFallbackAvailable\":false},\"error\":\"rate_limit\",\"isApiErrorMessage\":true,\"apiErrorStatus\":429,\"userType\":\"external\",\"entrypoint\":\"sdk-cli\",\"cwd\":\"/Users/me/devel/sample/project\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\",\"version\":\"2.1.319\"}\n"
+              ]
+            }
+          ],
+          "result": {
+            "resets_at": 1794026400000,
+            "kind": "five_hour",
+            "stopped_at": 1794026004450,
+            "uuid": "402350ca-9dfc-46b6-a887-85ad79ff9b0d",
+            "message": "You've hit your 5-hour limit · resets 1:40am (America/Sao_Paulo)"
+          }
+        }
+      ]
+    },
+    {
+      "name": "another API error, or an allowed rate limit, is no stop",
+      "group": ["usageLimitStop"],
+      "calls": [
+        {
+          "fn": "limitResume.usageLimitStop",
+          "args": [
+            {
+              "$text": [
+                "{\"parentUuid\":\"90b7012a-b74e-4203-8340-7d6bdde999b9\",\"isSidechain\":false,\"type\":\"assistant\",\"uuid\":\"402350ca-9dfc-46b6-a887-85ad79ff9b0d\",\"timestamp\":\"2026-11-07T04:33:24.450Z\",\"message\":{\"id\":\"1c0152e1-0dc8-4f3b-aaaf-9b42c13cf10e\",\"model\":\"<synthetic>\",\"role\":\"assistant\",\"stop_reason\":\"stop_sequence\",\"stop_sequence\":\"\",\"type\":\"message\",\"usage\":{\"input_tokens\":0,\"output_tokens\":0},\"content\":[{\"type\":\"text\",\"text\":\"You've hit your 5-hour limit · resets 1:40am (America/Sao_Paulo)\"}]},\"requestId\":\"req_011Bx7TqLmZ4dWcN2pRv8KsY\",\"apiError\":\"overloaded\",\"apiErrorParams\":{\"rate_limit_info\":{\"status\":\"rejected\",\"resetsAt\":1794026400,\"rateLimitType\":\"five_hour\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false}},\"quotaLimits\":{\"status\":\"rejected\",\"resetsAt\":1794026400,\"rateLimitType\":\"five_hour\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false,\"unifiedRateLimitFallbackAvailable\":false},\"error\":\"server_error\",\"isApiErrorMessage\":true,\"apiErrorStatus\":429,\"userType\":\"external\",\"entrypoint\":\"sdk-cli\",\"cwd\":\"/Users/me/devel/sample/project\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\",\"version\":\"2.1.319\"}\n"
+              ]
+            }
+          ],
+          "result": null
+        },
+        {
+          "fn": "limitResume.usageLimitStop",
+          "args": [
+            {
+              "$text": [
+                "{\"parentUuid\":\"90b7012a-b74e-4203-8340-7d6bdde999b9\",\"isSidechain\":false,\"type\":\"assistant\",\"uuid\":\"402350ca-9dfc-46b6-a887-85ad79ff9b0d\",\"timestamp\":\"2026-11-07T04:33:24.450Z\",\"message\":{\"id\":\"1c0152e1-0dc8-4f3b-aaaf-9b42c13cf10e\",\"model\":\"<synthetic>\",\"role\":\"assistant\",\"stop_reason\":\"stop_sequence\",\"stop_sequence\":\"\",\"type\":\"message\",\"usage\":{\"input_tokens\":0,\"output_tokens\":0},\"content\":[{\"type\":\"text\",\"text\":\"You've hit your 5-hour limit · resets 1:40am (America/Sao_Paulo)\"}]},\"requestId\":\"req_011Bx7TqLmZ4dWcN2pRv8KsY\",\"apiError\":\"usage_limit_reached\",\"apiErrorParams\":{\"rate_limit_info\":{\"status\":\"allowed\",\"resetsAt\":1794026400,\"rateLimitType\":\"five_hour\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false}},\"quotaLimits\":{\"status\":\"allowed\",\"resetsAt\":1794026400,\"rateLimitType\":\"five_hour\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false,\"unifiedRateLimitFallbackAvailable\":false},\"error\":\"rate_limit\",\"isApiErrorMessage\":true,\"apiErrorStatus\":429,\"userType\":\"external\",\"entrypoint\":\"sdk-cli\",\"cwd\":\"/Users/me/devel/sample/project\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\",\"version\":\"2.1.319\"}\n"
+              ]
+            }
+          ],
+          "result": null
+        }
+      ]
+    },
+    {
+      "name": "the user typing after the stop resumed it",
+      "group": ["usageLimitStop"],
+      "calls": [
+        {
+          "fn": "limitResume.usageLimitStop",
+          "args": [
+            {
+              "$text": [
+                "{\"parentUuid\":\"90b7012a-b74e-4203-8340-7d6bdde999b9\",\"isSidechain\":false,\"type\":\"assistant\",\"uuid\":\"402350ca-9dfc-46b6-a887-85ad79ff9b0d\",\"timestamp\":\"2026-11-07T04:33:24.450Z\",\"message\":{\"id\":\"1c0152e1-0dc8-4f3b-aaaf-9b42c13cf10e\",\"model\":\"<synthetic>\",\"role\":\"assistant\",\"stop_reason\":\"stop_sequence\",\"stop_sequence\":\"\",\"type\":\"message\",\"usage\":{\"input_tokens\":0,\"output_tokens\":0},\"content\":[{\"type\":\"text\",\"text\":\"You've hit your 5-hour limit · resets 1:40am (America/Sao_Paulo)\"}]},\"requestId\":\"req_011Bx7TqLmZ4dWcN2pRv8KsY\",\"apiError\":\"usage_limit_reached\",\"apiErrorParams\":{\"rate_limit_info\":{\"status\":\"rejected\",\"resetsAt\":1794026400,\"rateLimitType\":\"five_hour\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false}},\"quotaLimits\":{\"status\":\"rejected\",\"resetsAt\":1794026400,\"rateLimitType\":\"five_hour\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false,\"unifiedRateLimitFallbackAvailable\":false},\"error\":\"rate_limit\",\"isApiErrorMessage\":true,\"apiErrorStatus\":429,\"userType\":\"external\",\"entrypoint\":\"sdk-cli\",\"cwd\":\"/Users/me/devel/sample/project\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\",\"version\":\"2.1.319\"}\n{\"type\":\"last-prompt\",\"lastPrompt\":\"Fix the tests\",\"leafUuid\":\"402350ca-9dfc-46b6-a887-85ad79ff9b0d\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\"}\n{\"type\":\"cost-state\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\",\"totalCostUSD\":12.5}\n{\"type\":\"tools-used\",\"tools\":[\"Bash\",\"Edit\"]}\n{\"type\":\"queue-operation\",\"operation\":\"enqueue\",\"timestamp\":\"2026-11-07T04:34:00.000Z\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\",\"content\":\"x\"}\n{\"type\":\"queue-operation\",\"operation\":\"dequeue\",\"timestamp\":\"2026-11-07T04:34:00.000Z\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\"}\n{\"type\":\"file-history-snapshot\",\"messageId\":\"m1\",\"snapshot\":{}}\n{\"type\":\"system\",\"subtype\":\"local_command\",\"content\":\"/usage\"}\n{\"type\":\"user\",\"isSidechain\":false,\"uuid\":\"7c1a9346-7021-422f-a5c2-a74f21be320e\",\"timestamp\":\"2026-11-07T11:02:18.555Z\",\"message\":{\"role\":\"user\",\"content\":\"Keep going\"},\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\"}\n"
+              ]
+            }
+          ],
+          "result": null
+        },
+        {
+          "fn": "limitResume.usageLimitStop",
+          "args": [
+            {
+              "$text": [
+                "{\"parentUuid\":\"90b7012a-b74e-4203-8340-7d6bdde999b9\",\"isSidechain\":false,\"type\":\"assistant\",\"uuid\":\"402350ca-9dfc-46b6-a887-85ad79ff9b0d\",\"timestamp\":\"2026-11-07T04:33:24.450Z\",\"message\":{\"id\":\"1c0152e1-0dc8-4f3b-aaaf-9b42c13cf10e\",\"model\":\"<synthetic>\",\"role\":\"assistant\",\"stop_reason\":\"stop_sequence\",\"stop_sequence\":\"\",\"type\":\"message\",\"usage\":{\"input_tokens\":0,\"output_tokens\":0},\"content\":[{\"type\":\"text\",\"text\":\"You've hit your 5-hour limit · resets 1:40am (America/Sao_Paulo)\"}]},\"requestId\":\"req_011Bx7TqLmZ4dWcN2pRv8KsY\",\"apiError\":\"usage_limit_reached\",\"apiErrorParams\":{\"rate_limit_info\":{\"status\":\"rejected\",\"resetsAt\":1794026400,\"rateLimitType\":\"five_hour\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false}},\"quotaLimits\":{\"status\":\"rejected\",\"resetsAt\":1794026400,\"rateLimitType\":\"five_hour\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false,\"unifiedRateLimitFallbackAvailable\":false},\"error\":\"rate_limit\",\"isApiErrorMessage\":true,\"apiErrorStatus\":429,\"userType\":\"external\",\"entrypoint\":\"sdk-cli\",\"cwd\":\"/Users/me/devel/sample/project\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\",\"version\":\"2.1.319\"}\n{\"type\":\"user\",\"isSidechain\":false,\"uuid\":\"f8dbe67e-b1d9-4f52-8be2-cd97317a455d\",\"timestamp\":\"2026-11-07T11:02:18.555Z\",\"message\":{\"role\":\"user\",\"content\":\"Keep going\"},\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\"}\n{\"type\":\"assistant\",\"isSidechain\":false,\"uuid\":\"dac9d624-80d4-420e-b6b7-d8ee0cf97a0a\",\"timestamp\":\"2026-11-07T11:03:00.000Z\",\"message\":{\"model\":\"claude-opus-5-5\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Done.\"}]},\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\"}\n"
+              ]
+            }
+          ],
+          "result": null
+        }
+      ]
+    },
+    {
+      "name": "a resume the limit stopped again is paused by the newest stop",
+      "group": ["usageLimitStop"],
+      "calls": [
+        {
+          "fn": "limitResume.usageLimitStop",
+          "args": [
+            {
+              "$text": [
+                "{\"parentUuid\":\"90b7012a-b74e-4203-8340-7d6bdde999b9\",\"isSidechain\":false,\"type\":\"assistant\",\"uuid\":\"a\",\"timestamp\":\"2026-11-07T04:33:24.450Z\",\"message\":{\"id\":\"1c0152e1-0dc8-4f3b-aaaf-9b42c13cf10e\",\"model\":\"<synthetic>\",\"role\":\"assistant\",\"stop_reason\":\"stop_sequence\",\"stop_sequence\":\"\",\"type\":\"message\",\"usage\":{\"input_tokens\":0,\"output_tokens\":0},\"content\":[{\"type\":\"text\",\"text\":\"You've hit your 5-hour limit · resets 1:40am (America/Sao_Paulo)\"}]},\"requestId\":\"req_011Bx7TqLmZ4dWcN2pRv8KsY\",\"apiError\":\"usage_limit_reached\",\"apiErrorParams\":{\"rate_limit_info\":{\"status\":\"rejected\",\"resetsAt\":1794026400,\"rateLimitType\":\"five_hour\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false}},\"quotaLimits\":{\"status\":\"rejected\",\"resetsAt\":1794026400,\"rateLimitType\":\"five_hour\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false,\"unifiedRateLimitFallbackAvailable\":false},\"error\":\"rate_limit\",\"isApiErrorMessage\":true,\"apiErrorStatus\":429,\"userType\":\"external\",\"entrypoint\":\"sdk-cli\",\"cwd\":\"/Users/me/devel/sample/project\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\",\"version\":\"2.1.319\"}\n{\"type\":\"user\",\"isSidechain\":false,\"uuid\":\"c037c489-346f-4182-b07c-0cec1381ff4b\",\"timestamp\":\"2026-11-07T11:02:18.555Z\",\"message\":{\"role\":\"user\",\"content\":\"Keep going\"},\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\"}\n{\"parentUuid\":\"90b7012a-b74e-4203-8340-7d6bdde999b9\",\"isSidechain\":false,\"type\":\"assistant\",\"uuid\":\"b\",\"timestamp\":\"2026-11-07T04:33:24.450Z\",\"message\":{\"id\":\"1c0152e1-0dc8-4f3b-aaaf-9b42c13cf10e\",\"model\":\"<synthetic>\",\"role\":\"assistant\",\"stop_reason\":\"stop_sequence\",\"stop_sequence\":\"\",\"type\":\"message\",\"usage\":{\"input_tokens\":0,\"output_tokens\":0},\"content\":[{\"type\":\"text\",\"text\":\"You've hit your 5-hour limit · resets 1:40am (America/Sao_Paulo)\"}]},\"requestId\":\"req_011Bx7TqLmZ4dWcN2pRv8KsY\",\"apiError\":\"usage_limit_reached\",\"apiErrorParams\":{\"rate_limit_info\":{\"status\":\"rejected\",\"resetsAt\":1794044400,\"rateLimitType\":\"five_hour\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false}},\"quotaLimits\":{\"status\":\"rejected\",\"resetsAt\":1794044400,\"rateLimitType\":\"five_hour\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false,\"unifiedRateLimitFallbackAvailable\":false},\"error\":\"rate_limit\",\"isApiErrorMessage\":true,\"apiErrorStatus\":429,\"userType\":\"external\",\"entrypoint\":\"sdk-cli\",\"cwd\":\"/Users/me/devel/sample/project\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\",\"version\":\"2.1.319\"}\n"
+              ]
+            }
+          ],
+          "result": {
+            "resets_at": 1794044400000,
+            "kind": "five_hour",
+            "stopped_at": 1794026004450,
+            "uuid": "b",
+            "message": "You've hit your 5-hour limit · resets 1:40am (America/Sao_Paulo)"
+          }
+        }
+      ]
+    },
+    {
+      "name": "meta records, subagents and local commands do not count as turns",
+      "group": ["usageLimitStop"],
+      "calls": [
+        {
+          "fn": "limitResume.usageLimitStop",
+          "args": [
+            {
+              "$text": [
+                "{\"parentUuid\":\"90b7012a-b74e-4203-8340-7d6bdde999b9\",\"isSidechain\":false,\"type\":\"assistant\",\"uuid\":\"402350ca-9dfc-46b6-a887-85ad79ff9b0d\",\"timestamp\":\"2026-11-07T04:33:24.450Z\",\"message\":{\"id\":\"1c0152e1-0dc8-4f3b-aaaf-9b42c13cf10e\",\"model\":\"<synthetic>\",\"role\":\"assistant\",\"stop_reason\":\"stop_sequence\",\"stop_sequence\":\"\",\"type\":\"message\",\"usage\":{\"input_tokens\":0,\"output_tokens\":0},\"content\":[{\"type\":\"text\",\"text\":\"You've hit your 5-hour limit · resets 1:40am (America/Sao_Paulo)\"}]},\"requestId\":\"req_011Bx7TqLmZ4dWcN2pRv8KsY\",\"apiError\":\"usage_limit_reached\",\"apiErrorParams\":{\"rate_limit_info\":{\"status\":\"rejected\",\"resetsAt\":1794026400,\"rateLimitType\":\"five_hour\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false}},\"quotaLimits\":{\"status\":\"rejected\",\"resetsAt\":1794026400,\"rateLimitType\":\"five_hour\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false,\"unifiedRateLimitFallbackAvailable\":false},\"error\":\"rate_limit\",\"isApiErrorMessage\":true,\"apiErrorStatus\":429,\"userType\":\"external\",\"entrypoint\":\"sdk-cli\",\"cwd\":\"/Users/me/devel/sample/project\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\",\"version\":\"2.1.319\"}\n{\"type\":\"user\",\"isSidechain\":false,\"uuid\":\"d3183e96-a85a-4faa-a46e-d0ab085caac5\",\"timestamp\":\"2026-11-07T11:02:18.555Z\",\"message\":{\"role\":\"user\",\"content\":\"<local-command-caveat>Caveat</local-command-caveat>\"},\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\",\"isMeta\":true}\n{\"type\":\"user\",\"isSidechain\":false,\"uuid\":\"50606688-e87c-42b1-b99a-b8d76940181b\",\"timestamp\":\"2026-11-07T11:02:18.555Z\",\"message\":{\"role\":\"user\",\"content\":\"<command-name>/usage</command-name>\"},\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\"}\n{\"type\":\"user\",\"isSidechain\":false,\"uuid\":\"587966bb-9b6d-407f-947c-7843236083e4\",\"timestamp\":\"2026-11-07T11:02:18.555Z\",\"message\":{\"role\":\"user\",\"content\":\"<local-command-stdout>Current session: 100% used</local-command-stdout>\"},\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\"}\n{\"type\":\"assistant\",\"isSidechain\":true,\"uuid\":\"932e4bb1-ff89-463e-86f0-510a4ef5bf75\",\"timestamp\":\"2026-11-07T11:03:00.000Z\",\"message\":{\"model\":\"claude-opus-5-5\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"subagent\"}]},\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\"}\n"
+              ]
+            }
+          ],
+          "result": {
+            "resets_at": 1794026400000,
+            "kind": "five_hour",
+            "stopped_at": 1794026004450,
+            "uuid": "402350ca-9dfc-46b6-a887-85ad79ff9b0d",
+            "message": "You've hit your 5-hour limit · resets 1:40am (America/Sao_Paulo)"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a background task's notification after the stop does not end the pause",
+      "group": ["usageLimitStop"],
+      "calls": [
+        {
+          "fn": "limitResume.usageLimitStop",
+          "args": [
+            {
+              "$text": [
+                "{\"parentUuid\":\"p0\",\"isSidechain\":false,\"type\":\"assistant\",\"uuid\":\"9a1c2e3f-0000-4000-8000-000000000001\",\"timestamp\":\"2026-11-25T23:02:21.391Z\",\"message\":{\"id\":\"m1\",\"model\":\"<synthetic>\",\"role\":\"assistant\",\"type\":\"message\",\"content\":[{\"type\":\"text\",\"text\":\"You've hit your 5-hour limit · resets 10:10pm (America/Sao_Paulo)\"}]},\"apiError\":\"usage_limit_reached\",\"apiErrorParams\":{\"rate_limit_info\":{\"status\":\"rejected\",\"resetsAt\":1795655400,\"rateLimitType\":\"five_hour\"}},\"error\":\"rate_limit\",\"isApiErrorMessage\":true,\"sessionId\":\"8a6a809c-0000-4000-8000-000000000000\"}\n{\"type\":\"queue-operation\",\"operation\":\"enqueue\",\"timestamp\":\"2026-11-25T23:05:58.010Z\",\"sessionId\":\"8a6a809c-0000-4000-8000-000000000000\"}\n{\"parentUuid\":\"9a1c2e3f-0000-4000-8000-000000000001\",\"isSidechain\":false,\"type\":\"user\",\"uuid\":\"9a1c2e3f-0000-4000-8000-000000000002\",\"timestamp\":\"2026-11-25T23:05:58.939Z\",\"origin\":{\"kind\":\"task-notification\",\"producer\":\"session-task\"},\"promptSource\":\"system\",\"queueTranscriptOnly\":true,\"message\":{\"role\":\"user\",\"content\":\"<task-notification>\\n<task-id>ab2f</task-id>\\n<status>failed</status>\\n<summary>Agent \\\"tests\\\" failed: You've hit your 5-hour limit</summary>\\n</task-notification>\"},\"sessionId\":\"8a6a809c-0000-4000-8000-000000000000\"}\n{\"parentUuid\":\"9a1c2e3f-0000-4000-8000-000000000002\",\"isSidechain\":false,\"type\":\"user\",\"uuid\":\"9a1c2e3f-0000-4000-8000-000000000003\",\"timestamp\":\"2026-11-25T23:11:03.201Z\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<task-notification>\\n<task-id>a1fd</task-id>\\n<status>failed</status>\\n</task-notification>\"}]},\"sessionId\":\"8a6a809c-0000-4000-8000-000000000000\"}\n"
+              ]
+            }
+          ],
+          "result": {
+            "resets_at": 1795655400000,
+            "kind": "five_hour",
+            "stopped_at": 1795647741391,
+            "uuid": "9a1c2e3f-0000-4000-8000-000000000001",
+            "message": "You've hit your 5-hour limit · resets 10:10pm (America/Sao_Paulo)"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a tail cut inside a record skips the broken line",
+      "group": ["usageLimitStop"],
+      "calls": [
+        {
+          "fn": "limitResume.usageLimitStop",
+          "args": [
+            {
+              "$text": [
+                "ive\":true}\n{\"type\":\"user\",\"isSidechain\":false,\"uuid\":\"cb2a3fbe-a0e1-40e7-870b-24988d27d1fc\",\"timestamp\":\"2026-11-07T11:02:18.555Z\",\"message\":{\"role\":\"user\",\"content\":\"x\"},\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\"}\n{\"parentUuid\":\"90b7012a-b74e-4203-8340-7d6bdde999b9\",\"isSidechain\":false,\"type\":\"assistant\",\"uuid\":\"402350ca-9dfc-46b6-a887-85ad79ff9b0d\",\"timestamp\":\"2026-11-07T04:33:24.450Z\",\"message\":{\"id\":\"1c0152e1-0dc8-4f3b-aaaf-9b42c13cf10e\",\"model\":\"<synthetic>\",\"role\":\"assistant\",\"stop_reason\":\"stop_sequence\",\"stop_sequence\":\"\",\"type\":\"message\",\"usage\":{\"input_tokens\":0,\"output_tokens\":0},\"content\":[{\"type\":\"text\",\"text\":\"You've hit your 5-hour limit · resets 1:40am (America/Sao_Paulo)\"}]},\"requestId\":\"req_011Bx7TqLmZ4dWcN2pRv8KsY\",\"apiError\":\"usage_limit_reached\",\"apiErrorParams\":{\"rate_limit_info\":{\"status\":\"rejected\",\"resetsAt\":1794026400,\"rateLimitType\":\"five_hour\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false}},\"quotaLimits\":{\"status\":\"rejected\",\"resetsAt\":1794026400,\"rateLimitType\":\"five_hour\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false,\"unifiedRateLimitFallbackAvailable\":false},\"error\":\"rate_limit\",\"isApiErrorMessage\":true,\"apiErrorStatus\":429,\"userType\":\"external\",\"entrypoint\":\"sdk-cli\",\"cwd\":\"/Users/me/devel/sample/project\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\",\"version\":\"2.1.319\"}\n{\"type\":\"last-prompt\",\"lastPrompt\":\"Fix the tests\",\"leafUuid\":\"402350ca-9dfc-46b6-a887-85ad79ff9b0d\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\"}\n{\"type\":\"cost-state\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\",\"totalCostUSD\":12.5}\n{\"type\":\"tools-used\",\"tools\":[\"Bash\",\"Edit\"]}\n{\"type\":\"queue-operation\",\"operation\":\"enqueue\",\"timestamp\":\"2026-11-07T04:34:00.000Z\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\",\"content\":\"x\"}\n{\"type\":\"queue-operation\",\"operation\":\"dequeue\",\"timestamp\":\"2026-11-07T04:34:00.000Z\",\"sessionId\":\"ab268205-e4e7-4609-9ac3-d6480fd5dbfc\"}\n{\"type\":\"file-history-snapshot\",\"messageId\":\"m1\",\"snapshot\":{}}\n{\"type\":\"system\",\"subtype\":\"local_command\",\"content\":\"/usage\"}\n"
+              ]
+            }
+          ],
+          "result": {
+            "resets_at": 1794026400000,
+            "kind": "five_hour",
+            "stopped_at": 1794026004450,
+            "uuid": "402350ca-9dfc-46b6-a887-85ad79ff9b0d",
+            "message": "You've hit your 5-hour limit · resets 1:40am (America/Sao_Paulo)"
+          }
+        },
+        {
+          "fn": "limitResume.usageLimitStop",
+          "args": ["\"text\":\"...a long request blob\"}"],
+          "result": null
+        }
+      ]
+    },
+    {
+      "name": "reads conversation mode's stream-json spelling too",
+      "group": ["usageLimitStop"],
+      "calls": [
+        {
+          "fn": "limitResume.usageLimitStopOf",
+          "args": [
+            {
+              "type": "assistant",
+              "session_id": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
+              "uuid": "d9db516e-7f19-4b52-b9fa-a872ea58fc97",
+              "timestamp": "2026-11-06T16:01:54.559Z",
+              "error": "rate_limit",
+              "is_api_error_message": true,
+              "api_error_status": 429,
+              "api_error": "usage_limit_reached",
+              "api_error_params": {
+                "rate_limit_info": {
+                  "status": "rejected",
+                  "resetsAt": 1793989800,
+                  "rateLimitType": "five_hour"
+                }
+              },
+              "message": {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "You've hit your 5-hour limit · resets 3:30pm (America/Sao_Paulo)"
+                  }
+                ]
+              }
+            }
+          ],
+          "result": {
+            "resets_at": 1793989800000,
+            "kind": "five_hour",
+            "stopped_at": 1793980914559,
+            "uuid": "d9db516e-7f19-4b52-b9fa-a872ea58fc97",
+            "message": "You've hit your 5-hour limit · resets 3:30pm (America/Sao_Paulo)"
+          }
+        }
+      ]
+    },
+    {
+      "name": "defaults: on, a minute after the reset, the message",
+      "group": ["settings"],
+      "calls": [
+        {
+          "value": "limitResume.DEFAULT_LIMIT_RESUME",
+          "result": {
+            "enabled": true,
+            "message": "The usage limit has reset. Continue where you stopped, and restart any background agents or workflows that failed because of the limit (resume workflows from their run id).",
+            "margin_seconds": 60,
+            "after_restart": true,
+            "restart_message": "Roamgate restarted (Herdr or the computer) while you were working; continue where you left off."
+          }
+        },
+        {
+          "fn": "limitResume.limitResumeSettingsOf",
+          "args": [],
+          "result": {
+            "enabled": true,
+            "message": "The usage limit has reset. Continue where you stopped, and restart any background agents or workflows that failed because of the limit (resume workflows from their run id).",
+            "margin_seconds": 60,
+            "after_restart": true,
+            "restart_message": "Roamgate restarted (Herdr or the computer) while you were working; continue where you left off."
+          }
+        }
+      ]
+    },
+    {
+      "name": "validates each key",
+      "group": ["settings"],
+      "calls": [
+        {
+          "fn": "limitResume.limitResumeSettingsError",
+          "args": [
+            {
+              "enabled": false
+            }
+          ],
+          "result": null
+        },
+        {
+          "fn": "limitResume.limitResumeSettingsError",
+          "args": [
+            {
+              "enabled": "no"
+            }
+          ],
+          "result": "limit_resume.enabled must be true or false"
+        },
+        {
+          "fn": "limitResume.limitResumeSettingsError",
+          "args": [
+            {
+              "after_restart": false
+            }
+          ],
+          "result": null
+        },
+        {
+          "fn": "limitResume.limitResumeSettingsError",
+          "args": [
+            {
+              "after_restart": "yes"
+            }
+          ],
+          "result": "limit_resume.after_restart must be true or false"
+        },
+        {
+          "fn": "limitResume.limitResumeSettingsError",
+          "args": [
+            {
+              "message": "  "
+            }
+          ],
+          "result": "limit_resume.message must be some text"
+        },
+        {
+          "fn": "limitResume.limitResumeSettingsError",
+          "args": [{ "restart_message": " " }],
+          "result": "limit_resume.restart_message must be some text"
+        },
+        {
+          "fn": "limitResume.limitResumeSettingsError",
+          "args": [
+            {
+              "margin_seconds": -1
+            }
+          ],
+          "result": "limit_resume.margin_seconds must be a whole number of seconds from 0 to 3600"
+        },
+        {
+          "fn": "limitResume.limitResumeSettingsError",
+          "args": [
+            {
+              "margin_seconds": 1.5
+            }
+          ],
+          "result": "limit_resume.margin_seconds must be a whole number of seconds from 0 to 3600"
+        },
+        {
+          "fn": "limitResume.limitResumeSettingsError",
+          "args": [
+            {
+              "other": 1
+            }
+          ],
+          "result": "limit_resume takes enabled, message, margin_seconds, after_restart and restart_message, not other"
+        }
+      ]
+    },
+    {
+      "name": "keeps the valid stored keys only",
+      "group": ["settings"],
+      "calls": [
+        {
+          "fn": "limitResume.normalizeLimitResumeSettings",
+          "args": [
+            {
+              "enabled": false,
+              "message": " Go on. ",
+              "margin_seconds": "soon",
+              "restart_message": " Back again. "
+            }
+          ],
+          "result": {
+            "enabled": false,
+            "message": "Go on.",
+            "restart_message": "Back again."
+          }
+        },
+        {
+          "fn": "limitResume.normalizeLimitResumeSettings",
+          "args": [null],
+          "result": {
+            "$undefined": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "limit kinds read as the user knows them",
+      "calls": [
+        {
+          "fn": "limitResume.limitKindLabel",
+          "args": ["five_hour"],
+          "result": "5-hour"
+        },
+        {
+          "fn": "limitResume.limitKindLabel",
+          "args": ["seven_day"],
+          "result": "weekly"
+        },
+        {
+          "fn": "limitResume.limitKindLabel",
+          "args": ["seven_day_opus"],
+          "result": "weekly Opus"
+        },
+        {
+          "fn": "limitResume.limitKindLabel",
+          "args": ["monthly_thing"],
+          "result": "monthly thing"
+        }
+      ]
+    },
+    {
+      "name": "parseLimitPauses keeps well-formed pauses",
+      "calls": [
+        {
+          "fn": "limitResume.parseLimitPauses",
+          "args": [
+            {
+              "pauses": [
+                {
+                  "connection_id": "local",
+                  "pane_id": "w1:p1",
+                  "session_id": "s",
+                  "resets_at": 1,
+                  "state": "scheduled"
+                },
+                {
+                  "pane_id": 3
+                }
+              ]
+            }
+          ],
+          "result": [
+            {
+              "connection_id": "local",
+              "pane_id": "w1:p1",
+              "session_id": "s",
+              "resets_at": 1,
+              "state": "scheduled"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reads a Codex rollout's usage limit, its reset from the window it used the most",
+      "group": ["usageLimitStop"],
+      "calls": [
+        {
+          "fn": "limitResume.usageLimitStop",
+          "args": [
+            {
+              "$text": [
+                "{\"timestamp\":\"2026-11-13T17:58:36.000Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\",\"turn_id\":\"01a1d60f-b65f-7a80-98f4-44f728ccd5a3\",\"model_context_window\":258400}}\n{\"timestamp\":\"2026-11-13T17:58:36.100Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"Fix the GValue checks\",\"images\":[]}}\n{\"timestamp\":\"2026-11-13T17:59:16.804Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":2384244,\"output_tokens\":15422,\"total_tokens\":2399666},\"model_context_window\":258400},\"rate_limits\":{\"limit_id\":\"codex\",\"limit_name\":null,\"primary\":{\"used_percent\":98.0,\"window_minutes\":300,\"resets_at\":1794609886},\"secondary\":{\"used_percent\":15.0,\"window_minutes\":10080,\"resets_at\":1795196686},\"plan_type\":\"plus\"}}}\n{\"timestamp\":\"2026-11-13T17:59:16.988Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":2384244,\"output_tokens\":15422,\"total_tokens\":2399666},\"model_context_window\":258400},\"rate_limits\":{\"limit_id\":\"premium\",\"limit_name\":null,\"primary\":null,\"secondary\":null,\"plan_type\":\"plus\"}}}\n{\"timestamp\":\"2026-11-13T17:59:16.999Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"task_complete\",\"turn_id\":\"01a1d60f-b65f-7a80-98f4-44f728ccd5a3\",\"last_agent_message\":null,\"error\":{\"message\":\"You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at 7:44 PM.\",\"codex_error_info\":\"usage_limit_exceeded\"},\"started_at\":1794592716,\"completed_at\":1794592756}}\n"
+              ]
+            }
+          ],
+          "result": {
+            "resets_at": 1794609886000,
+            "kind": "five_hour",
+            "stopped_at": 1794592756999,
+            "uuid": "01a1d60f-b65f-7a80-98f4-44f728ccd5a3",
+            "message": "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at 7:44 PM."
+          }
+        }
+      ]
+    },
+    {
+      "name": "a Codex turn after the stop, or another error, is no stop",
+      "group": ["usageLimitStop"],
+      "calls": [
+        {
+          "fn": "limitResume.usageLimitStop",
+          "args": [
+            {
+              "$text": [
+                "{\"timestamp\":\"2026-11-13T17:58:36.000Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\",\"turn_id\":\"01a1d60f-b65f-7a80-98f4-44f728ccd5a3\",\"model_context_window\":258400}}\n{\"timestamp\":\"2026-11-13T17:58:36.100Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"Fix the GValue checks\",\"images\":[]}}\n{\"timestamp\":\"2026-11-13T17:59:16.804Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":2384244,\"output_tokens\":15422,\"total_tokens\":2399666},\"model_context_window\":258400},\"rate_limits\":{\"limit_id\":\"codex\",\"limit_name\":null,\"primary\":{\"used_percent\":98.0,\"window_minutes\":300,\"resets_at\":1794609886},\"secondary\":{\"used_percent\":15.0,\"window_minutes\":10080,\"resets_at\":1795196686},\"plan_type\":\"plus\"}}}\n{\"timestamp\":\"2026-11-13T17:59:16.988Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":2384244,\"output_tokens\":15422,\"total_tokens\":2399666},\"model_context_window\":258400},\"rate_limits\":{\"limit_id\":\"premium\",\"limit_name\":null,\"primary\":null,\"secondary\":null,\"plan_type\":\"plus\"}}}\n{\"timestamp\":\"2026-11-13T17:59:16.999Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"task_complete\",\"turn_id\":\"01a1d60f-b65f-7a80-98f4-44f728ccd5a3\",\"last_agent_message\":null,\"error\":{\"message\":\"You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at 7:44 PM.\",\"codex_error_info\":\"usage_limit_exceeded\"},\"started_at\":1794592716,\"completed_at\":1794592756}}\n{\"timestamp\":\"2026-11-13T19:50:00.000Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\",\"turn_id\":\"01a1d700-0000-7000-8000-000000000001\",\"model_context_window\":258400}}\n"
+              ]
+            }
+          ],
+          "result": null
+        },
+        {
+          "fn": "limitResume.usageLimitStop",
+          "args": [
+            {
+              "$text": [
+                "{\"timestamp\":\"2026-11-13T17:58:36.000Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\",\"turn_id\":\"01a1d60f-b65f-7a80-98f4-44f728ccd5a3\",\"model_context_window\":258400}}\n{\"timestamp\":\"2026-11-13T17:58:36.100Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"Fix the GValue checks\",\"images\":[]}}\n{\"timestamp\":\"2026-11-13T17:59:16.804Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":2384244,\"output_tokens\":15422,\"total_tokens\":2399666},\"model_context_window\":258400},\"rate_limits\":{\"limit_id\":\"codex\",\"limit_name\":null,\"primary\":{\"used_percent\":98.0,\"window_minutes\":300,\"resets_at\":1794609886},\"secondary\":{\"used_percent\":15.0,\"window_minutes\":10080,\"resets_at\":1795196686},\"plan_type\":\"plus\"}}}\n{\"timestamp\":\"2026-11-13T17:59:16.999Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"task_complete\",\"turn_id\":\"01a1d60f-b65f-7a80-98f4-44f728ccd5a3\",\"last_agent_message\":null,\"error\":{\"message\":\"stream disconnected before completion\",\"codex_error_info\":{\"response_stream_disconnected\":{\"http_status_code\":null}}},\"started_at\":1794592716,\"completed_at\":1794592756}}\n"
+              ]
+            }
+          ],
+          "result": null
+        }
+      ]
+    },
+    {
+      "name": "a Codex weekly limit resets with its weekly window",
+      "group": ["usageLimitStop"],
+      "calls": [
+        {
+          "fn": "limitResume.usageLimitStop",
+          "args": [
+            {
+              "$text": [
+                "{\"timestamp\":\"2026-11-13T17:58:36.000Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\",\"turn_id\":\"01a1d60f-b65f-7a80-98f4-44f728ccd5a3\",\"model_context_window\":258400}}\n{\"timestamp\":\"2026-11-13T17:59:16.804Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":2384244,\"output_tokens\":15422,\"total_tokens\":2399666},\"model_context_window\":258400},\"rate_limits\":{\"limit_id\":\"codex\",\"limit_name\":null,\"primary\":{\"used_percent\":40.0,\"window_minutes\":300,\"resets_at\":1794609886},\"secondary\":{\"used_percent\":100.0,\"window_minutes\":10080,\"resets_at\":1795196686},\"plan_type\":\"plus\"}}}\n{\"timestamp\":\"2026-11-13T17:59:16.999Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"task_complete\",\"turn_id\":\"01a1d60f-b65f-7a80-98f4-44f728ccd5a3\",\"last_agent_message\":null,\"error\":{\"message\":\"You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at 7:44 PM.\",\"codex_error_info\":\"usage_limit_exceeded\"},\"started_at\":1794592716,\"completed_at\":1794592756}}\n"
+              ]
+            }
+          ],
+          "result": {
+            "resets_at": 1795196686000,
+            "kind": "seven_day",
+            "stopped_at": 1794592756999,
+            "uuid": "01a1d60f-b65f-7a80-98f4-44f728ccd5a3",
+            "message": "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at 7:44 PM."
+          }
+        }
+      ]
+    }
+  ]
+}

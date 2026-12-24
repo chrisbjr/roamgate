@@ -93,6 +93,25 @@ test("Workspaces and page footers do not reserve the rail or safe area again", (
   expect(rule(mobileSidebar, ".sidebar-content")).toContain(
     "padding-bottom: 0;",
   );
+  const workspaceResults = rule(nav, ".workspace-search-results");
+  expect(workspaceResults).toContain("flex: 1 1 auto;");
+  expect(workspaceResults).toContain("min-height: 0;");
+  expect(workspaceResults).toContain("overflow-y: auto;");
+  expect(workspaceResults).toContain("overscroll-behavior-y: contain;");
+  const workspacesButtonStart = app.indexOf(
+    'title={shortcutTitle("Workspaces", "workspaces.open")}',
+  );
+  const workspacesButton = app.slice(
+    workspacesButtonStart,
+    app.indexOf("</button>", workspacesButtonStart),
+  );
+  expect(workspacesButton).not.toContain("onPointerDown={blurActiveInput}");
+  expect(workspacesButton).toContain("? hideWorkspaceSearch");
+  expect(app).toContain("const hideWorkspaceSearch = useCallback(() => {");
+  expect(app).toContain("document.activeElement.blur();");
+  expect(app).toContain("entry.workspaceId ===");
+  expect(app).toContain("focusedWorkspace?.workspace_id");
+  expect(app).toContain("entry.source?.connectionId");
   expect(sidebar).not.toContain("58px");
   for (const css of [annotations, ranger, inspector])
     expect(css).not.toContain("safe-area-inset-bottom");
@@ -102,9 +121,7 @@ test("Workspaces and page footers do not reserve the rail or safe area again", (
   expect(rule(ranger, ".assistant-panel-footer.is-mobile")).toContain(
     "padding: 4px 6px;",
   );
-  expect(
-    rule(ranger, ".assistant-panel.is-mobile .assistant-settings-save"),
-  ).toContain("padding-bottom: 10px;");
+  expect(ranger).not.toContain(".assistant-settings-save");
   expect(rule(history, ".agent-history-drawer.is-embedded", true)).toContain(
     "padding-bottom: 0;",
   );
@@ -131,7 +148,7 @@ test("phone fullpage overrides follow desktop peer-panel sizing without changing
   expect(rule(annotations, ".annotation-panel.is-floating")).toContain(
     "position: absolute;",
   );
-  // Workspaces, Ranger (including Settings) and Annotations inherit the
+  // Workspaces, Ranger and Annotations inherit the
   // remaining body height; their lists, not the whole viewport, scroll.
   const phone = shell.slice(mobile, fullpage);
   expect(phone).toContain(

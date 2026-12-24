@@ -1,4 +1,5 @@
 .app {
+  --sidebar-size: min(var(--sidebar-width, 284px), max(180px, 40%));
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -11,8 +12,9 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 284px 8px 1fr; /* overridden inline */
-  padding: 12px;
+  grid-template-columns: var(--sidebar-size) 6px minmax(0, 1fr);
+  background: var(--shell-panel);
+  padding: 0 10px 10px 0;
   overflow: hidden;
 }
 
@@ -35,8 +37,9 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-left: 4px;
+  background: var(--terminal-bg);
+  border: 1px solid var(--shell-border);
+  border-radius: 12px;
   overflow: hidden;
 }
 
@@ -102,8 +105,8 @@
   display: none;
 }
 
-.sidebar-hidden .main {
-  padding-left: 0;
+.sidebar-hidden .body {
+  padding-left: 10px;
 }
 
 /* Zen mode leaves only the terminal on screen: it runs flush to every side,
@@ -115,8 +118,13 @@
   position: relative;
 }
 
-/* Overrides the base .body gutter; without it Zen inherits 12px on every
-   side and never actually reaches the window edges. */
+.app.zen .main,
+:where(html[data-layout="mobile"]) .main,
+:where(html[data-flat]) .main {
+  border: none;
+  border-radius: 0;
+}
+
 .app.zen .body {
   padding: 0;
 }
@@ -135,9 +143,8 @@
   transform: translateX(-50%);
   z-index: 121;
   display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 12px 6px;
+  align-items: stretch;
+  padding: 0;
   border: 1px solid var(--border);
   border-top: 0;
   border-radius: 0 0 10px 10px;
@@ -154,16 +161,70 @@
 }
 
 .zen-island:hover,
-.zen-island:focus-visible {
+.zen-island:focus-within {
   background: color-mix(in srgb, var(--panel) 92%, transparent);
-  color: var(--text);
   opacity: 1;
+}
+
+/* Its two buttons: the way out, then the application menu, so the menu's
+   entries (Activity, Configuration...) need no trip to the top bar's end. */
+.zen-island-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px 6px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.zen-island-menu {
+  padding-inline: 9px 10px;
+}
+
+.zen-island-button:hover,
+.zen-island-button:focus-visible {
+  color: var(--text);
+}
+
+.zen-island-divider {
+  align-self: stretch;
+  width: 1px;
+  margin-block: 5px;
+  background: var(--border);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .zen-island {
     transition: none;
   }
+}
+
+/* Docked (ZenDock): a header at the top of the screen holds the way out and
+   the menu at the end of its right-hand group, as that group's own buttons,
+   so nothing hangs over it. The dock and the pair add no box of their own;
+   the header's button styles apply. */
+.zen-dock,
+.zen-dock-island {
+  display: contents;
+}
+
+.zen-dock-island > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.zen-dock-divider {
+  flex: none;
+  align-self: stretch;
+  width: 1px;
+  margin: 5px 4px;
+  background: var(--border);
 }
 
 .pane-jump-backdrop {
@@ -269,12 +330,20 @@
   background: var(--accent-soft);
 }
 
-.pane-jump-item:hover {
+/* A resting pointer keeps the row's own border instead of the generic
+   button hover accent. */
+.pane-jump-list:not(.is-pointer-active) .pane-jump-item:hover:not(:disabled) {
+  border-color: var(--pane-jump-item-border, transparent);
+}
+
+/* Hover only highlights once the pointer has moved, so a cursor resting
+   where the switcher opened does not look like a selection. */
+.pane-jump-list.is-pointer-active .pane-jump-item:hover {
   background: var(--accent-soft);
 }
 
 .pane-jump-item.is-current:not(.is-selected) {
-  border-color: var(--border-soft);
+  --pane-jump-item-border: var(--border-soft);
   background: color-mix(in srgb, var(--panel-2) 62%, transparent);
 }
 
@@ -294,6 +363,14 @@
 .pane-jump-status.status-idle,
 .pane-jump-status.status-done {
   background: var(--green);
+}
+
+.pane-jump-status.status-background {
+  background: transparent;
+  box-shadow:
+    inset 0 0 0 2px var(--background-work),
+    0 0 0 3px var(--border-soft);
+  animation: background-work-pulse 1.8s ease-in-out infinite;
 }
 
 .pane-jump-status.status-blocked,
@@ -345,6 +422,33 @@
   max-width: 40%;
 }
 
+/* Rows, the head and the search keep their height and the list scrolls: a
+   row with what its agent waits on has a third line, which a shrunk row
+   would draw over the next. */
+.pane-jump-list > .pane-jump-item,
+.pane-jump-popover > .pane-jump-head,
+.pane-jump-popover > .pane-jump-search {
+  flex-shrink: 0;
+}
+
+/* What an agent needing the user waits on: its question or last message. */
+.pane-jump-waits {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* On the Work board: the workspace's board, its project and counts. */
+.pane-jump-work {
+  overflow: hidden;
+  color: var(--accent);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .pane-jump-cwd {
   min-width: 0;
   flex: 1;
@@ -373,6 +477,13 @@
   box-shadow: 0 0 0 2px var(--panel);
 }
 
+.pane-jump-agent-identity .pane-jump-status.status-background {
+  background: var(--panel);
+  box-shadow:
+    inset 0 0 0 1.5px var(--background-work),
+    0 0 0 2px var(--panel);
+}
+
 .pane-jump-agent-name {
   max-width: 25%;
   color: var(--text);
@@ -384,6 +495,10 @@
   margin-left: auto;
   font-size: 11px;
   text-transform: capitalize;
+}
+
+.pane-jump-agent-status.badge-background {
+  text-transform: none;
 }
 
 .pane-jump-server-badge {
@@ -426,7 +541,7 @@
 .pane-layout {
   position: relative;
   min-height: 0;
-  background: var(--terminal-bg);
+  background: var(--shell-border);
 }
 
 .pane-layout-cell {
@@ -435,11 +550,17 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 3px;
+  padding: 1px;
 }
 
 .pane-layout-cell > .terminal-shell {
   flex: 1 1 auto;
+}
+
+:where(html[data-layout="desktop"]:not([data-flat]))
+  .pane-layout-cell.is-active
+  > .terminal-shell {
+  outline: 1px solid var(--accent);
 }
 
 .pane-resize-handle {
@@ -589,7 +710,7 @@
      surfaces inherit its remaining height; no rail/keyboard inset belongs
      on the pages themselves. App and the rail own those compensations. */
   .body {
-    grid-template-columns: 1fr !important;
+    grid-template-columns: minmax(0, 1fr);
     padding: 0;
     min-height: 0;
     overflow: hidden;
@@ -630,6 +751,12 @@
     height: min(62dvh, 440px) !important;
     flex: 0 0 min(62dvh, 440px);
     padding: 0;
+  }
+
+  :where(html[data-layout="desktop"]:not([data-flat]))
+    .pane-layout-cell.is-active
+    > .terminal-shell {
+    outline: 1px solid var(--accent);
   }
 
   .pane-resize-handle {
@@ -730,7 +857,8 @@
   min-height: 0;
 }
 
-@container workspace-stage (max-width: 999px) {
+/* Below INSPECTOR_DOCK_WIDTH the terminal and inspector no longer fit. */
+@container workspace-stage (width < 847px) {
   .workspace-inspector-resizer {
     display: none;
   }
@@ -805,7 +933,7 @@
   min-width: 0;
   min-height: 0;
   display: flex;
-  gap: 8px;
+  gap: var(--workspace-surfaces-gap, 1px);
   overflow: hidden;
   container: workspace-surfaces / size;
 }
@@ -862,13 +990,13 @@ html:not([data-layout="mobile"])
 @container workspace-surfaces (max-width: 900px) {
   .workspace-surfaces:is(.has-annotations, .has-assistant) > .workspace-stage {
     flex-basis: 100%;
-    height: calc(55% - 4px);
+    height: calc(55% - var(--workspace-surfaces-gap, 8px) / 2);
   }
 
   .workspace-surfaces.has-annotations > .annotation-panel,
   .workspace-surfaces.has-assistant > .assistant-panel {
     flex-basis: 100%;
-    height: calc(45% - 4px);
+    height: calc(45% - var(--workspace-surfaces-gap, 8px) / 2);
   }
 }
 
@@ -903,7 +1031,8 @@ html:not([data-layout="mobile"])
     .mobile-view-files,
     .mobile-view-changes,
     .mobile-view-commits,
-    .mobile-view-history
+    .mobile-view-history,
+    .mobile-view-activity
   ) {
     .workspace-terminal-surface {
       display: none;
@@ -921,4 +1050,21 @@ html:not([data-layout="mobile"])
       flex: 1;
     }
   }
+}
+
+.app[inert] {
+  visibility: hidden;
+}
+
+.configuration-page {
+  position: fixed;
+  inset: var(--app-viewport-offset-top, 0px) 0 auto;
+  height: var(--app-viewport-height, 100%);
+  background: var(--shell-bg);
+}
+
+.configuration-loading {
+  display: grid;
+  place-content: center;
+  text-align: center;
 }

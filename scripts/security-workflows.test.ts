@@ -16,10 +16,10 @@ type Workflow = {
     string,
     {
       permissions?: Record<string, string>;
-      "timeout-minutes": number;
+      "timeout-minutes": number | string;
       strategy?: {
         "fail-fast": boolean;
-        matrix: { language: string[] };
+        matrix: { language: string };
       };
       steps: Step[];
     }
@@ -40,7 +40,15 @@ test("CodeQL scans source and Actions with only analysis-scoped upload permissio
     "schedule",
     "workflow_dispatch",
   ]);
-  expect(workflow.on.pull_request).toEqual({ branches: ["main"] });
+  expect(workflow.on.pull_request).toMatchObject({
+    branches: ["main"],
+    paths: expect.arrayContaining([
+      "**/*.[jt]s",
+      "**/*.[jt]sx",
+      ".github/workflows/**",
+      ".github/actions/**",
+    ]),
+  });
   expect(workflow.on.push).toEqual({ branches: ["main"] });
   expect(workflow.on.schedule).toEqual([{ cron: "23 4 * * 1" }]);
   expect(workflow.permissions).toEqual({});
@@ -52,7 +60,9 @@ test("CodeQL scans source and Actions with only analysis-scoped upload permissio
   });
   expect(job.strategy).toEqual({
     "fail-fast": false,
-    matrix: { language: ["javascript-typescript", "actions"] },
+    matrix: {
+      language: `\${{ fromJSON(github.event_name == 'pull_request' && '["javascript-typescript","actions"]' || '["javascript-typescript","actions","rust"]') }}`,
+    },
   });
   expect(job.steps.map((step) => step.uses?.split("@")[0])).toEqual([
     "actions/checkout",
@@ -82,12 +92,18 @@ test("dependency audit checks the lockfile without installing or suppressing fin
       "bun.lock",
       "**/bunfig.toml",
       "**/.npmrc",
+      "Cargo.lock",
+      "**/Cargo.toml",
+      "deny.toml",
       ".github/workflows/dependency-audit.yml",
     ],
   });
   expect(workflow.on.schedule).toEqual([{ cron: "41 4 * * 1" }]);
   expect(workflow.permissions).toEqual({ contents: "read" });
-  expect(Object.keys(workflow.jobs)).toEqual(["audit"]);
+  expect(Object.keys(workflow.jobs)).toEqual(["audit", "cargo-deny"]);
+  expect(workflow.jobs["cargo-deny"].steps.at(-1)?.run).toBe(
+    "cargo deny check",
+  );
   const job = workflow.jobs.audit;
   expect(job.permissions).toBeUndefined();
   const command = "bun audit --json --audit-level=high";
@@ -100,7 +116,7 @@ test("dependency audit checks the lockfile without installing or suppressing fin
   expect(manifest.scripts.audit).toBe(command);
   expect(job.steps[1].uses).toStartWith("oven-sh/setup-bun@");
   expect(job.steps[1].with).toEqual({
-    "bun-version": "1.4.4",
+    "bun-version": "1.5.0",
     "no-cache": true,
   });
 });
@@ -111,8 +127,14 @@ test("security workflows pin actions and do not retain credentials or ignore fai
     expect(workflow.on.pull_request_target).toBeUndefined();
     expect(workflow.on.workflow_run).toBeUndefined();
     for (const job of Object.values(workflow.jobs)) {
-      expect(job["timeout-minutes"]).toBeGreaterThan(0);
-      expect(job["timeout-minutes"]).toBeLessThanOrEqual(30);
+      const timeout = job["timeout-minutes"];
+      if (name === "codeql") {
+        // Only the full Rust workspace needs more than 30 minutes.
+        expect(timeout).toBe("${{ matrix.language == 'rust' && 60 || 30 }}");
+      } else {
+        expect(timeout).toBeGreaterThan(0);
+        expect(timeout).toBeLessThanOrEqual(30);
+      }
       for (const step of job.steps) {
         expect(step["continue-on-error"]).toBeUndefined();
         if (!step.uses) continue;
@@ -135,6 +157,7 @@ test("Dependabot groups coupled React and xterm majors for manual review", () =>
       directory: string;
       schedule: { interval: string; timezone: string };
       "open-pull-requests-limit": number;
+      cooldown?: { "default-days": number };
       ignore?: unknown;
       groups: Record<
         string,
@@ -152,9 +175,11 @@ test("Dependabot groups coupled React and xterm majors for manual review", () =>
   expect(config.updates.map((entry) => entry["package-ecosystem"])).toEqual([
     "bun",
     "github-actions",
+    "cargo",
   ]);
   for (const entry of config.updates) {
     expect(entry.directory).toBe("/");
+    expect(entry.cooldown?.["default-days"]).toBeGreaterThanOrEqual(7);
     expect(entry.schedule.interval).toBe("weekly");
     expect(entry.schedule.timezone).toBe("Etc/UTC");
     expect(entry["open-pull-requests-limit"]).toBeGreaterThan(0);
@@ -201,4 +226,5 @@ test("Dependabot groups coupled React and xterm majors for manual review", () =>
     "highlight.js",
   ]);
   expect(config.updates[1].groups.actions.patterns).toEqual(["*"]);
+  expect(config.updates[2].groups.rust.patterns).toEqual(["*"]);
 });

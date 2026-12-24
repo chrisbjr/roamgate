@@ -103,7 +103,26 @@ const catalogs: Record<string, readonly ComposerCommand[]> = {
       description: "Branch the conversation and switch to the new branch",
       arguments: "[name]",
     },
-    { name: "/effort", description: "Choose the model reasoning effort" },
+    {
+      name: "/effort",
+      description: "Choose the model reasoning effort",
+      arguments: "[low|medium|high|xhigh|max|auto]",
+    },
+    {
+      name: "/advisor",
+      description: "Let Claude consult a stronger model at key moments",
+      arguments: "[fable|opus|sonnet|off]",
+    },
+    {
+      name: "/output-style",
+      description: "Choose the output style",
+      arguments: "[style]",
+    },
+    {
+      name: "/autocompact",
+      description: "Set when the conversation is compacted",
+      arguments: "[auto|tokens]",
+    },
     {
       name: "/exit",
       description: "Exit the CLI or detach a background session",
@@ -490,6 +509,41 @@ const catalogs: Record<string, readonly ComposerCommand[]> = {
     },
     { name: "/exit", description: "Exit Antigravity CLI" },
   ],
+  // https://maki.sh/docs/commands/ (maki-ui's command palette)
+  maki: [
+    { name: "/help", description: "Show keybindings" },
+    { name: "/new", description: "Start a new session" },
+    { name: "/model", description: "Switch model" },
+    {
+      name: "/compact",
+      description: "Summarize and compact conversation history",
+    },
+    { name: "/tasks", description: "Browse and search tasks" },
+    { name: "/usage", description: "Show token usage breakdown" },
+    { name: "/queue", description: "Remove items from queue" },
+    { name: "/mcp", description: "Configure MCP servers" },
+    { name: "/login", description: "Authenticate with an LLM provider" },
+    {
+      name: "/cd",
+      description: "Change working directory",
+      arguments: "<path>",
+    },
+    {
+      name: "/btw",
+      description: "Ask a quick question (no tools, no history pollution)",
+      arguments: "<question>",
+    },
+    {
+      name: "/yolo",
+      description: "Toggle YOLO mode (skip all permission prompts)",
+    },
+    { name: "/thinking", description: "Toggle extended thinking" },
+    { name: "/fast", description: "Toggle Anthropic fast mode (Opus only)" },
+    { name: "/workflow", description: "Toggle workflow mode" },
+    { name: "/theme", description: "Switch color theme" },
+    { name: "/reload", description: "Reload plugins and config" },
+    { name: "/exit", description: "Exit maki" },
+  ],
 };
 
 const aliases = new Map([
@@ -513,6 +567,7 @@ const aliases = new Map([
   ["antigravity", "agy"],
   ["antigravity-cli", "agy"],
   ["antigravity cli", "agy"],
+  ["maki", "maki"],
 ]);
 
 export function terminalComposerCommands(

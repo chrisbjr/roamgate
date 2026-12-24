@@ -107,18 +107,19 @@ async function registerDomTests() {
     };
   }
 
-  const input = () => container.querySelector("input")!;
+  const input = () =>
+    container.querySelector<HTMLInputElement>("#instance-title-suffix")!;
   const button = (label: string) =>
     [...container.querySelectorAll("button")].find(
       (item) => item.textContent === label,
     )!;
-  const edit = async (value: string) => {
+  const edit = async (value: string, field = input()) => {
     await act(async () => {
       Object.getOwnPropertyDescriptor(
         browser.HTMLInputElement.prototype,
         "value",
-      )!.set!.call(input(), value);
-      input().dispatchEvent(new Event("input", { bubbles: true }));
+      )!.set!.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
     });
   };
   const click = async (label: string) => {
@@ -319,8 +320,63 @@ async function registerDomTests() {
     expect(document.title).toBe("Roamgate \u00b7 Work");
   });
 
-  test("Configuration keeps instance scope separate and discards an unsaved draft on tab dismissal", async () => {
-    const { ConfigurationDialog } = await import("./ConfigurationDialog");
+  test("settings search matches controls and groups without changing the open page", async () => {
+    const { PreferenceNavigation } = await import("./PreferenceNavigation");
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    const selections: string[] = [];
+    await act(async () =>
+      root?.render(
+        h(PreferenceNavigation, {
+          section: "Instance",
+          onSelect: (name) => selections.push(name),
+          onClose: () => {
+            throw new Error("Unexpected close");
+          },
+        }),
+      ),
+    );
+    const search = container.querySelector<HTMLInputElement>(
+      '[aria-label="Search settings"]',
+    )!;
+    const categories = () =>
+      [...container.querySelectorAll("nav button")].map((b) => b.textContent);
+    const key = async (value: string) => {
+      await act(async () => {
+        search.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: value,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+    };
+    await edit("idle", search);
+    expect(categories()).toEqual(["Sessions"]);
+    await edit("TRUSTED  folders", search);
+    expect(categories()).toEqual(["Permissions & trust"]);
+    await edit("Ranger", search);
+    expect(categories()).toEqual(["Models & credentials", "Workspace access"]);
+    await edit("no-such-setting", search);
+    expect(categories()).toHaveLength(0);
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      "No matching settings",
+    );
+    await key("Enter");
+    await key("Escape");
+    expect(search.value).toBe("");
+    expect(button("Instance").getAttribute("aria-current")).toBe("page");
+    expect(selections).toEqual([]);
+    await edit("QUOTA", search);
+    await key("Enter");
+    expect(selections).toEqual(["Profiles & accounts"]);
+    expect(search.value).toBe("");
+  });
+
+  test("Preferences keeps instance scope separate and discards an unsaved draft on section change", async () => {
+    const { ConfigurationPage } = await import("./ConfigurationPage");
     const {
       defaultMobileTerminalShortcutRows,
       defaultMobileTerminalSideShortcuts,
@@ -339,8 +395,8 @@ async function registerDomTests() {
     try {
       await act(async () =>
         root?.render(
-          h(ConfigurationDialog, {
-            initialTab: "Instance",
+          h(ConfigurationPage, {
+            initialSection: "Instance",
             onClose: () => {
               closed = true;
             },
@@ -370,25 +426,93 @@ async function registerDomTests() {
           }),
         ),
       );
-      const panel = container.querySelector<HTMLElement>(
-        "#configuration-panel-Instance",
-      )!;
-      expect(panel.hidden).toBe(false);
+      const panel = container.querySelector("main")!;
+      expect(container.querySelector("nav h2")?.textContent).toBe(
+        "Preferences",
+      );
+      expect(panel.querySelector("h1")?.textContent).toBe("Instance");
+      expect(container.querySelector('[role="dialog"]')).toBeNull();
       expect(panel.textContent).toContain("Saved on this Roamgate server");
       expect(panel.textContent).not.toContain("Saved in this browser");
-      expect(container.querySelector(".modal-actions")?.textContent).toContain(
-        "Use Save",
-      );
+      expect(panel.textContent).toContain("Use Save");
       await edit("Unsaved");
-      await click("Appearance");
-      expect(container.querySelector(".instance-name-settings")).toBeNull();
-      await click("Behavior");
+      const search = container.querySelector<HTMLInputElement>(
+        '[aria-label="Search settings"]',
+      )!;
+      await edit("idle", search);
       await act(async () => {
-        button("Behavior").dispatchEvent(
-          new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+        search.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            bubbles: true,
+            cancelable: true,
+          }),
         );
       });
-      expect(button("Instance").getAttribute("aria-selected")).toBe("true");
+      expect(closed).toBe(false);
+      expect(search.value).toBe("");
+      expect(input().value).toBe("Unsaved");
+      // Browser navigation shortcuts must not switch sections or discard edits.
+      const back = new KeyboardEvent("keydown", {
+        key: "ArrowLeft",
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      await act(async () => {
+        button("Instance").dispatchEvent(back);
+      });
+      expect(back.defaultPrevented).toBe(false);
+      expect(input().value).toBe("Unsaved");
+      await click("Appearance");
+      expect(container.querySelector(".instance-name-settings")).toBeNull();
+      expect(container.querySelector("main h1")?.textContent).toBe(
+        "Appearance",
+      );
+      await click("Layout");
+      expect(
+        container.querySelector("main .layout-preferences"),
+      ).not.toBeNull();
+      expect(container.querySelector(".modal-backdrop")).toBeNull();
+      await click("Mobile terminal shortcuts");
+      await act(async () => {
+        await import("./MobileShortcutSettings");
+      });
+      // The section is lazy: on a busy machine it renders a few ticks after
+      // its module loaded.
+      for (
+        let tick = 0;
+        tick < 100 &&
+        !container.querySelector("main .mobile-shortcut-slot-board");
+        tick++
+      )
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      expect(
+        container.querySelector("main .mobile-shortcut-slot-board"),
+      ).not.toBeNull();
+      expect(
+        button("Models & credentials").parentElement?.querySelector(
+          ".configuration-group",
+        )?.textContent,
+      ).toBe("Ranger");
+      let current = "Mobile terminal shortcuts";
+      for (const next of [
+        "Models & credentials",
+        "Workspace access",
+        "Instance",
+      ]) {
+        await act(async () => {
+          button(current).dispatchEvent(
+            new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+          );
+        });
+        expect(button(next).getAttribute("aria-current")).toBe("page");
+        expect(document.activeElement).toBe(button(next));
+        expect(container.querySelector("main h1")?.textContent).toBe(next);
+        current = next;
+      }
       expect(input().value).toBe("Home");
       expect(save).not.toHaveBeenCalled();
       await act(async () => {

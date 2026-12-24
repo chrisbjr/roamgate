@@ -4,12 +4,14 @@ import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
 const publicRoot = fileURLToPath(new URL("../server/public/", import.meta.url));
-const maxFileCount = 168;
-// PDF.js and its worker load only when the native viewer is unavailable.
-const maxTotalBytes = 16 * 1024 * 1024;
-const maxInitialJsBytes = 856 * 1024;
-const maxInitialJsGzipBytes = 265 * 1024;
-const maxInitialCssBytes = 202 * 1024;
+// Saved agent chat histories load in a chunk of their own; PDF.js (its
+// renderer chunk, CSS and worker) only for a PDF on browsers that cannot show
+// one in a frame.
+const maxFileCount = 300;
+const maxTotalBytes = 32 * 1024 * 1024;
+const maxInitialJsBytes = 4 * 1024 * 1024;
+const maxInitialJsGzipBytes = 2 * 1024 * 1024;
+const maxInitialCssBytes = 1024 * 1024;
 
 /** Follow eager imports only, from app entries or explicitly selected features. */
 export function initialAssetFiles(
@@ -42,7 +44,7 @@ export function assertLazyGrammarAssets(manifest) {
       )
       .map(([, chunk]) => chunk.file),
   );
-  for (const name of ["ConfigurationDialog", "WorkspaceInspectorHost"]) {
+  for (const name of ["ConfigurationPage", "WorkspaceInspectorHost"]) {
     const entries = Object.keys(manifest).filter(
       (key) => manifest[key].name === name,
     );
@@ -63,7 +65,7 @@ export function assertLazyEditorAssets(manifest) {
   const entries = Object.keys(manifest).filter(
     (key) =>
       manifest[key].isEntry ||
-      ["ConfigurationDialog", "WorkspaceInspectorHost"].includes(
+      ["ConfigurationPage", "WorkspaceInspectorHost"].includes(
         manifest[key].name,
       ),
   );

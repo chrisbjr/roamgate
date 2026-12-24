@@ -1,3 +1,4 @@
+import { workspaceChangeCount } from "../workspaceTreeBadges";
 import { shortcutTitle, useShortcutPreferences } from "../shortcutPreferences";
 import {
   shallowEqual,
@@ -7,7 +8,15 @@ import {
 } from "../store";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { MessageSquareText, PanelRight, Pin } from "lucide-react";
+import {
+  GitPullRequestArrow,
+  MessageSquareText,
+  PanelRight,
+  Pin,
+  Plus,
+  SquareTerminal,
+  X,
+} from "lucide-react";
 import type { Tab } from "../types";
 import {
   orderTabsForDisplay,
@@ -72,6 +81,7 @@ export function TabBar({
   mobile = false,
   inspectorOpen = false,
   annotationsOpen = false,
+  onToggleReview,
   annotationCount = 0,
   onToggleInspector,
   onToggleAnnotations,
@@ -79,6 +89,8 @@ export function TabBar({
   mobile?: boolean;
   inspectorOpen?: boolean;
   annotationsOpen?: boolean;
+  /** The review toggle: Changes on the workspace's review, or back. */
+  onToggleReview?: () => void;
   annotationCount?: number;
   onToggleInspector?: () => void;
   onToggleAnnotations?: () => void;
@@ -91,6 +103,8 @@ export function TabBar({
       tabMoveSupported: state.tabMoveSupported,
       panes: state.panes,
       tabs: state.tabs,
+      overlayPanes: state.overlayPanes,
+      overlayTabs: state.overlayTabs,
       workspaces: state.workspaces,
     }),
     shallowEqual,
@@ -134,9 +148,12 @@ export function TabBar({
     activeTabId: tabs.find((tab) => tab.focused)?.tab_id,
     tabsKey: tabs.map((tab) => tab.tab_id).join(" "),
   });
-  const pendingCloseTab = s.tabs.find((t) => t.tab_id === pendingCloseTabId);
+  // The overlay tab closes through the same dialogs as strip tabs.
+  const pendingCloseTab =
+    s.tabs.find((t) => t.tab_id === pendingCloseTabId) ??
+    s.overlayTabs.find((t) => t.tab_id === pendingCloseTabId);
   const pendingCloseTabName = tabName(pendingCloseTab);
-  const pendingCloseTabPaneIds = s.panes
+  const pendingCloseTabPaneIds = [...s.panes, ...s.overlayPanes]
     .filter((pane) => pane.tab_id === pendingCloseTabId)
     .map((pane) => pane.pane_id);
   const pendingCloseDraftWarning = terminalComposerCloseWarning(
@@ -146,9 +163,9 @@ export function TabBar({
       pendingCloseTabPaneIds,
     ).length,
   );
-  const pendingClosePane = s.panes.find(
-    (pane) => pane.pane_id === pendingClosePaneId,
-  );
+  const pendingClosePane =
+    s.panes.find((pane) => pane.pane_id === pendingClosePaneId) ??
+    s.overlayPanes.find((pane) => pane.pane_id === pendingClosePaneId);
   const pendingClosePaneDraftWarning = terminalComposerCloseWarning(
     terminalComposerDraftPaneIds(
       s.activeConnectionId,
@@ -157,13 +174,7 @@ export function TabBar({
     ).length,
   );
   const showTabStrip = !!focusedWs && !mobile;
-  const gitStatus = focusedWs?.worktree?.git_status;
-  const changedCount = gitStatus
-    ? gitStatus.staged +
-      gitStatus.unstaged +
-      gitStatus.untracked +
-      gitStatus.conflicted
-    : 0;
+  const changedCount = workspaceChangeCount(focusedWs?.worktree?.git_status);
 
   useEffect(() => {
     const onRequestClose = (event: Event) => {
@@ -206,6 +217,7 @@ export function TabBar({
         onTogglePin={(tab, pinned) =>
           setTabPinned(s.activeConnectionId, tab.tab_id, pinned)
         }
+        onShowAsOverlay={(tab) => void store.markOverlayTab(tab.tab_id)}
         onCloseTab={(tab) => setPendingCloseTabId(tab.tab_id)}
         createReason={createReason}
         onCreateTab={() => {
@@ -270,10 +282,7 @@ export function TabBar({
             data-overflow-end={stripScroll.overflow.end || undefined}
           >
             {tabs.map((t) => {
-              const name =
-                t.label && t.label !== String(t.number)
-                  ? t.label
-                  : `Tab ${t.number}`;
+              const name = tabName(t);
               const agentSummary = summarizeTabAgents(s.panes, t.tab_id);
               const pinned = pinnedTabIds.has(t.tab_id);
               const reorderHandlers = reorder.handlers(t.tab_id);
@@ -307,7 +316,7 @@ export function TabBar({
                     e.preventDefault();
                     setMenu({ tab: t, x: e.clientX, y: e.clientY });
                   }}
-                  title={t.tab_id}
+                  title={name}
                 >
                   {agentSummary ? (
                     <span
@@ -331,7 +340,13 @@ export function TabBar({
                         </span>
                       ) : null}
                     </span>
-                  ) : null}
+                  ) : (
+                    <SquareTerminal
+                      className="tabbar-terminal-icon"
+                      size={15}
+                      aria-hidden="true"
+                    />
+                  )}
                   <TabLongPressTarget
                     tab={t}
                     onOpenMenu={(x, y) => setMenu({ tab: t, x, y })}
@@ -353,8 +368,9 @@ export function TabBar({
                         setPendingCloseTabId(t.tab_id);
                       }}
                       title="Close tab"
+                      aria-label={"Close " + name}
                     >
-                      ×
+                      <X size={13} />
                     </button>
                   )}
                 </div>
@@ -364,18 +380,24 @@ export function TabBar({
           {/* Outside the scrolling strip so it stays reachable with many tabs. */}
           <button
             className="tabbar-add"
+            aria-label="New tab"
             onClick={() => {
               store.createTab(focusedWs.workspace_id);
             }}
             disabled={!!createReason}
             title={createReason ?? shortcutTitle("New tab", "tab.create")}
           >
-            +
+            <Plus size={16} />
           </button>
           <ActionRailSlot className="tabbar-utilities">
             <button
               type="button"
               className={inspectorOpen ? "is-active" : ""}
+              aria-label={
+                inspectorOpen
+                  ? "Close Workspace Inspector"
+                  : "Open Workspace Inspector"
+              }
               aria-expanded={inspectorOpen}
               title={shortcutTitle(
                 inspectorOpen
@@ -386,7 +408,7 @@ export function TabBar({
               onClick={onToggleInspector}
             >
               <PanelRight size={14} />
-              <span>Inspector</span>
+              <span className="tabbar-action-label">Inspector</span>
               {changedCount > 0 ? (
                 <span className="tabbar-change-count">{changedCount}</span>
               ) : null}
@@ -394,19 +416,31 @@ export function TabBar({
             <button
               type="button"
               className={annotationsOpen ? "is-active" : ""}
+              aria-label={annotationsOpen ? "Close threads" : "Open threads"}
               aria-expanded={annotationsOpen}
               title={shortcutTitle(
-                annotationsOpen ? "Close Annotations" : "Open Annotations",
+                annotationsOpen ? "Close threads" : "Open threads",
                 "annotations.toggle",
               )}
               onClick={onToggleAnnotations}
             >
               <MessageSquareText size={14} />
-              <span>Annotations</span>
+              <span className="tabbar-action-label">Threads</span>
               {annotationCount > 0 ? (
                 <span className="tabbar-change-count">{annotationCount}</span>
               ) : null}
             </button>
+            {onToggleReview ? (
+              <button
+                type="button"
+                aria-label="Review this branch"
+                title={shortcutTitle("Review this branch", "review.toggle")}
+                onClick={onToggleReview}
+              >
+                <GitPullRequestArrow size={14} />
+                <span className="tabbar-action-label">Review</span>
+              </button>
+            ) : null}
           </ActionRailSlot>
         </div>
       ) : null}
@@ -440,6 +474,16 @@ function TabLongPressTarget({
   return (
     <span
       className="tabbar-name-hit"
+      role="button"
+      tabIndex={0}
+      aria-pressed={tab.focused}
+      onMouseDown={(event) => event.preventDefault()}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          void store.focusTab(tab.tab_id);
+        }
+      }}
       onClick={(e) => {
         if (!longPressTriggered.current) return;
         longPressTriggered.current = false;
@@ -483,6 +527,7 @@ function TabContextMenu({
   onFocus,
   onRename,
   onTogglePin,
+  onShowAsOverlay,
   onCloseTab,
   onCreateTab,
   createReason,
@@ -493,6 +538,7 @@ function TabContextMenu({
   onFocus: (tab: Tab) => void;
   onRename: (tab: Tab) => void;
   onTogglePin: (tab: Tab, pinned: boolean) => void;
+  onShowAsOverlay: (tab: Tab) => void;
   onCloseTab: (tab: Tab) => void;
   onCreateTab: () => void;
   createReason: string | null;
@@ -536,6 +582,14 @@ function TabContextMenu({
       label: pinned ? "Unpin tab" : "Pin tab",
       action: () => onTogglePin(state.tab, !pinned),
     },
+    {
+      label: "Show as overlay",
+      title: shortcutTitle(
+        "Float this tab above the others; one overlay tab per Space",
+        "overlay.toggle",
+      ),
+      action: () => onShowAsOverlay(state.tab),
+    },
     { label: "Create tab", action: onCreateTab, reason: createReason },
     {
       label: "Close tab",
@@ -552,7 +606,7 @@ function TabContextMenu({
         <button
           key={item.label}
           disabled={!!item.reason}
-          title={item.reason ?? undefined}
+          title={item.reason ?? item.title}
           className={`context-menu-item ${item.danger ? "is-danger" : ""}`}
           onClick={() => {
             onClose();

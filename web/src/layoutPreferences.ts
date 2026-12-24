@@ -9,11 +9,15 @@ export const MOBILE_BREAKPOINT_MAX = 2560;
 
 export type LayoutMode = "auto" | "mobile" | "desktop";
 export type SidebarOrder = "workspaces-first" | "agents-first";
+/** Flat runs the desktop panes edge to edge with square corners. */
+export type DesktopStyle = "standard" | "flat";
 export type LayoutPreferences = {
   mode: LayoutMode;
   mobileBreakpoint: number;
   mobileSidebarOrder: SidebarOrder;
   desktopSidebarOrder: SidebarOrder;
+  desktopViewsCollapsed: boolean;
+  desktopStyle: DesktopStyle;
 };
 
 const defaults: LayoutPreferences = {
@@ -21,6 +25,8 @@ const defaults: LayoutPreferences = {
   mobileBreakpoint: MOBILE_BREAKPOINT_DEFAULT,
   mobileSidebarOrder: "agents-first",
   desktopSidebarOrder: "workspaces-first",
+  desktopViewsCollapsed: false,
+  desktopStyle: "standard",
 };
 
 export function parseLayoutPreferences(raw: string | null): LayoutPreferences {
@@ -50,6 +56,8 @@ export function parseLayoutPreferences(raw: string | null): LayoutPreferences {
       value.desktopSidebarOrder === "agents-first"
         ? "agents-first"
         : "workspaces-first",
+    desktopViewsCollapsed: value.desktopViewsCollapsed === true,
+    desktopStyle: value.desktopStyle === "flat" ? "flat" : "standard",
   };
 }
 
@@ -119,6 +127,11 @@ function publishLayout(preferences = snapshot.preferences) {
     urlOverride === snapshot.urlOverride
   )
     return;
+  // flat.css styles only desktop pages, so phones keep the standard look.
+  document.documentElement.toggleAttribute(
+    "data-flat",
+    !mobile && preferences.desktopStyle === "flat",
+  );
   const layoutChanged = mobile !== snapshot.mobile;
   snapshot = { preferences, mobile, touch, urlOverride };
   for (const listener of listeners) listener();
@@ -135,6 +148,16 @@ function readPreferences() {
   }
 }
 
+// The page and an open selector can each have a Back entry that still
+// carries the previous URL override. Clear it across this stack only.
+let clearedLayoutBase: string | undefined;
+
+function removeLayoutOverride() {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("layout");
+  window.history.replaceState(window.history.state, "", url);
+}
+
 export function initializeLayoutPreferences() {
   if (initialized || typeof window === "undefined") return;
   initialized = true;
@@ -144,7 +167,16 @@ export function initializeLayoutPreferences() {
     .matchMedia("(pointer: coarse)")
     .addEventListener?.("change", () => publishLayout());
   window.addEventListener("resize", () => publishLayout());
-  window.addEventListener("popstate", () => publishLayout());
+  window.addEventListener("popstate", () => {
+    if (
+      clearedLayoutBase &&
+      window.history.state?.roamgateBackBase === clearedLayoutBase &&
+      layoutUrlOverride(window.location.search)
+    ) {
+      removeLayoutOverride();
+    }
+    publishLayout();
+  });
   subscribeLocalStorage((key) => {
     if (key === LAYOUT_PREFERENCES_STORAGE_KEY || key === null)
       publishLayout(readPreferences());
@@ -155,14 +187,13 @@ export function updateLayoutPreferences(patch: Partial<LayoutPreferences>) {
   const preferences = parseLayoutPreferences(
     JSON.stringify({ ...snapshot.preferences, ...patch }),
   );
-  // An explicit choice in the menu supersedes this tab's URL override.
+  // An explicit display mode supersedes this tab's URL override.
   if (
     patch.mode !== undefined &&
     layoutUrlOverride(window.location.search) !== null
   ) {
-    const url = new URL(window.location.href);
-    url.searchParams.delete("layout");
-    window.history.replaceState(window.history.state, "", url);
+    clearedLayoutBase = window.history.state?.roamgateBackBase;
+    removeLayoutOverride();
   }
   try {
     roamgateLocalStorage.setItem(

@@ -23,7 +23,10 @@ import {
   AGENT_LIST_SCOPE_STORAGE_KEY,
   WORKSPACE_AGENT_LAYOUT_STORAGE_KEY,
 } from "../workspaceAgentLayout";
-import type { ConnectionAgentSessions } from "../useAllServerAgentSessions";
+import {
+  type ConnectionAgentSessions,
+  SESSIONS_REFRESH_GAP_MS,
+} from "../useAllServerAgentSessions";
 import { WorkspaceTree } from "./WorkspaceTree";
 
 // Isolate browser globals and React's module graph from other Bun tests.
@@ -93,9 +96,9 @@ if (process.env.ROAMGATE_WORKSPACE_STORAGE_DOM_TEST !== "1") {
       browser.localStorage.setItem(`roamgate:${key}`, value);
       await emit(`roamgate:${key}`);
     };
-    const activeLayout = () =>
-      container.querySelector(".workspace-agent-layout-control .is-active")
-        ?.textContent;
+    const nestedAgents = () =>
+      container.querySelectorAll(".agent-row.is-nested");
+    const separatePanel = () => container.querySelector(".agents-panel");
     function Pins() {
       return createElement("output", null, [...useTabPins("alpha")].join(","));
     }
@@ -136,7 +139,7 @@ if (process.env.ROAMGATE_WORKSPACE_STORAGE_DOM_TEST !== "1") {
           ),
         ),
       );
-      expect(activeLayout()).toBe("Nested");
+      expect(nestedAgents()).toHaveLength(2);
       await write(pinsKey, '["workspace:w1"]');
       expect(container.querySelector(".tree-row.is-pinned")).not.toBeNull();
       await write(collapseKey, '["workspace:w1"]');
@@ -150,7 +153,7 @@ if (process.env.ROAMGATE_WORKSPACE_STORAGE_DOM_TEST !== "1") {
         '{"sort":"manual","grouping":"none"}',
       );
       await write(orderKey, '["w1:p2","w1:p1"]');
-      expect(activeLayout()).toBe("Separate");
+      expect(separatePanel()).not.toBeNull();
       expect(
         container
           .querySelector(".agents-panel .agent-row")
@@ -163,7 +166,7 @@ if (process.env.ROAMGATE_WORKSPACE_STORAGE_DOM_TEST !== "1") {
         "compact",
       );
       await emit(WORKSPACE_AGENT_LAYOUT_STORAGE_KEY);
-      expect(activeLayout()).toBe("Separate");
+      expect(separatePanel()).not.toBeNull();
       browser.sessionStorage.setItem(
         `roamgate:${WORKSPACE_AGENT_LAYOUT_STORAGE_KEY}`,
         "compact",
@@ -172,7 +175,7 @@ if (process.env.ROAMGATE_WORKSPACE_STORAGE_DOM_TEST !== "1") {
         `roamgate:${WORKSPACE_AGENT_LAYOUT_STORAGE_KEY}`,
         browser.sessionStorage,
       );
-      expect(activeLayout()).toBe("Separate");
+      expect(separatePanel()).not.toBeNull();
 
       const setItem = browser.localStorage.setItem;
       browser.localStorage.setItem = () => {
@@ -196,12 +199,12 @@ if (process.env.ROAMGATE_WORKSPACE_STORAGE_DOM_TEST !== "1") {
       expect(container.querySelector("output")?.textContent).toBe("");
       browser.localStorage.clear();
       await emit(null);
-      expect(activeLayout()).toBe("Nested");
+      expect(separatePanel()).toBeNull();
       expect(container.querySelector(".tree-row.is-pinned")).toBeNull();
       expect(
         container.querySelector(".tree-row")?.getAttribute("aria-expanded"),
       ).toBe("true");
-      expect(container.querySelectorAll(".agent-row").length).toBe(2);
+      expect(nestedAgents()).toHaveLength(2);
       expect(tabPinsFor("beta").size).toBe(0);
 
       jest.useFakeTimers();
@@ -255,17 +258,24 @@ if (process.env.ROAMGATE_WORKSPACE_STORAGE_DOM_TEST !== "1") {
           agents: null,
         }),
       );
-      const summary = spyOn(bridge, "call").mockImplementation(
-        async (method) => {
-          expect(method).toBe("connections.agent_sessions");
-          return { connections: snapshots };
-        },
+      // The sessions read, apart from the tree's other background reads:
+      // its Claude panes' task badges, batched on a timer set before the
+      // clock turned fake, may come at any time on a slow machine.
+      const summary = jest.fn(
+        async (): Promise<{ connections: ConnectionAgentSessions[] }> => ({
+          connections: snapshots,
+        }),
       );
+      const calls = spyOn(bridge, "call").mockImplementation(async (method) => {
+        if (method === "connections.agent_tasks") return { results: [] };
+        expect(method).toBe("connections.agent_sessions");
+        return summary();
+      });
       const navigate = spyOn(store, "focusWorkspaceSource").mockResolvedValue(
         true,
       );
       const localFocus = spyOn(store, "focusPane").mockResolvedValue(undefined);
-      mocks.push(summary, navigate, localFocus);
+      mocks.push(calls, navigate, localFocus);
       await act(async () =>
         __storeTesting.replaceState({
           ...store.get(),
@@ -373,7 +383,8 @@ if (process.env.ROAMGATE_WORKSPACE_STORAGE_DOM_TEST !== "1") {
             event: "pane.agent_status_changed",
             data: {},
           });
-          jest.advanceTimersByTime(150);
+          // Reads are spaced: the next one once the gap since the last.
+          jest.advanceTimersByTime(SESSIONS_REFRESH_GAP_MS);
         });
       snapshots = snapshots.map((snapshot) =>
         snapshot.connection_id === "beta"

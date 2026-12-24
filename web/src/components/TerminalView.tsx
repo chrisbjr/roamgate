@@ -1,3 +1,4 @@
+import { useRenderTrace } from "../renderTrace";
 import { createPortal } from "react-dom";
 import {
   createReviewAnnotation,
@@ -37,11 +38,13 @@ import { Terminal } from "@xterm/xterm";
 import { installTerminalCompositionRepair } from "../terminalComposition";
 import {
   Columns2,
+  Folder,
   Keyboard,
   Maximize2,
   MessagesSquare,
   Minimize2,
   Rows2,
+  SquareTerminal,
   X,
 } from "lucide-react";
 import {
@@ -64,7 +67,14 @@ import {
   type MobileTerminalSideShortcuts,
   mobileTerminalShortcutOption,
 } from "../mobileTerminalShortcuts";
-import { activePaneIdForSnapshot, paneCanClose } from "../paneJump";
+import {
+  activePaneIdForSnapshot,
+  focusedPaneIdForSnapshot,
+  paneCanClose,
+  paneInSnapshot,
+} from "../paneJump";
+import { otherWriterPlaceIn } from "../otherWriter";
+import { scopedPaneState, usePaneScope } from "../paneScope";
 import { HerdrSetupCard } from "./HerdrSetupCard";
 import {
   shallowEqual,
@@ -111,6 +121,7 @@ import {
   watchTerminalOverlayPointer,
 } from "../terminalFocus";
 import {
+  uploadedImageMarkdown,
   uploadTerminalFile,
   uploadTerminalImage,
 } from "../terminalImageUpload";
@@ -148,6 +159,7 @@ import {
   type TerminalFileLinkMenuState,
 } from "./TerminalFileLinkMenu";
 import { CreateWorkspaceDialog } from "./CreateWorkspaceDialog";
+import { openWorkspaceList } from "../workOpen";
 import { directoryPreviewName } from "../filesystemPaths";
 import { canForwardPorts, localForwardFor } from "../portForwarding";
 import {
@@ -199,14 +211,45 @@ import {
   paneHasAgentHistory,
 } from "./agentSession";
 import { AgentHistoryDrawer } from "./AgentHistoryDrawer";
+import { PaneAgentTasksSheet } from "./AgentTasksSheet";
+import { onAgentTasksRequest, requestAgentTasks } from "../agentTasksOpen";
 import {
   type AgentActivity,
   type AgentPrompt,
   parseAgentActivity,
   parseAgentPrompt,
 } from "../agentPrompt";
-import { setPaneView, togglePaneView, usePaneView } from "../paneView";
+import {
+  setPaneView,
+  togglePaneView,
+  usePaneView,
+  useStoredPaneView,
+} from "../paneView";
+import { paneAgentPrompt, useReviewState } from "../review";
+import { requestAgentChatHandover, useAgentChat } from "../agentChat";
+import {
+  foregroundConversation,
+  suspendConversation,
+} from "../conversationSuspend";
+import { SuspendedConversationStrip } from "./SuspendedConversationStrip";
+import {
+  agentDisplayName,
+  isConversationAgent,
+} from "../../../shared/agentChat";
+import {
+  conversationOwns,
+  modeView,
+  paneShownView,
+} from "../agentChatOwnership";
+import { useConversationSwitch } from "../conversationSwitch";
+import { ProfileChip } from "./ProfileChip";
+import { LimitPauseChip, LimitPauseStrip } from "./LimitPauseChip";
+import { AgentPermissionCard } from "./AgentPermissionCard";
+import { ModelChip } from "./ModelChip";
+import { TerminalModeStrip } from "./TerminalModeStrip";
+import { takeVoiceHandoff, voiceHandoffPending } from "../voiceRoute";
 import { ConfirmDialog, MessageDialog } from "./ModalDialogs";
+import { ZenDock } from "./ZenIsland";
 import {
   readTerminalComposerShortcutsOpen,
   TerminalComposer,
@@ -216,6 +259,7 @@ import {
   readTerminalInputMode,
   rememberTerminalInputMode,
 } from "../terminalInputMode";
+import { supportsAgentTasks } from "../workspaceTreeTasks";
 import "./TerminalView.css";
 
 function focusTerminalEndpoint(
@@ -388,25 +432,30 @@ export function TerminalView({
   onAgentHistoryOpenChange?: (open: boolean) => void;
   onOpenWorkspaceFile?: (request: TerminalWorkspaceFileRequest) => void;
 }) {
+  useRenderTrace("TerminalView");
+  const paneScope = usePaneScope();
+  const paneScopeRef = useRef(paneScope);
+  paneScopeRef.current = paneScope;
+  const ownsKeyboardRef = useRef(true);
   const s = useStoreSelector(
     (state) => ({
+      ...scopedPaneState(state, paneScope),
       activeConnectionId: state.activeConnectionId,
       defaultConnectionId: state.defaultConnectionId,
       connectionGeneration: state.connectionGeneration,
       connectionPaused: state.connectionPaused,
       connections: state.connections,
       forwards: state.forwards,
-      layout: state.layout,
-      panes: state.panes,
-      selectedPaneId: state.selectedPaneId,
       status: state.status,
       terminalAttachEpoch: state.terminalAttachEpoch,
       endpointAvailability: state.endpointAvailability,
       navigationLoading: terminalNavigationLoading(state),
+      hasWorkspaces: state.workspaces.length > 0,
       error: state.error,
     }),
     shallowEqual,
   );
+  ownsKeyboardRef.current = s.ownsKeyboard;
   const terminalIdentity = useMemo<TerminalConnectionIdentity>(
     () => ({
       connectionId: s.activeConnectionId,
@@ -576,8 +625,238 @@ export function TerminalView({
   ]);
   const activePaneId =
     selectedPaneInLayout ?? s.layout?.focused_pane_id ?? null;
-  const isActivePane = !!pane && (!paneId || pane.pane_id === activePaneId);
-  const canShowAgentHistory = isActivePane && paneHasAgentHistory(pane);
+  const isActivePane =
+    s.shown && !!pane && (!paneId || pane.pane_id === activePaneId);
+  // Between the TUI's /exit and the holder's report (and between the
+  // holder's exit and resuming the TUI), Herdr knows no agent in the pane:
+  // keep the previous conversation agent while a handover runs or
+  // conversation mode holds it, so the chat is not torn down meanwhile.
+  const heldAgentRef = useRef<{ paneId: string; agent: string } | null>(null);
+  const heldAgent =
+    !!pane && !pane.agent && heldAgentRef.current?.paneId === pane.pane_id
+      ? heldAgentRef.current.agent
+      : null;
+  const agentPane = useMemo(
+    () => (pane && heldAgent ? { ...pane, agent: heldAgent } : pane),
+    [pane, heldAgent],
+  );
+  const canShowAgentHistory = isActivePane && paneHasAgentHistory(agentPane);
+  // An agent pane can show its conversation as a chat instead of its
+  // terminal, which keeps running underneath.
+  const chatAvailable = !!agentPane && paneHasAgentHistory(agentPane);
+  const claudePane = isConversationAgent(agentPane?.agent);
+  // A Claude pane's conversation mode: who writes to its session, the
+  // terminal's Claude or a headless one the chat drives.
+  const conversation = useAgentChat(
+    connectionClient,
+    pane?.pane_id,
+    claudePane,
+  );
+  // One view per mode: a Claude pane shows its chat in conversation mode
+  // and its terminal in terminal mode, nothing else; only the user's
+  // switch moves it. Other agents, and a Claude where the bridge has no
+  // conversation mode, show the view chosen for the pane. The last mode
+  // seen is kept as the pane's view, shown until the bridge answers.
+  const chosenView = usePaneView(s.activeConnectionId, pane?.pane_id);
+  const storedView = useStoredPaneView(s.activeConnectionId, pane?.pane_id);
+  const { view: shownView, modeBound } = paneShownView({
+    agent: chatAvailable,
+    claude: claudePane,
+    chat: conversation,
+    stored: storedView,
+    chosen: chosenView,
+  });
+  const boundView = modeBound ? modeView(conversation?.state) : null;
+  const chatShown = shownView === "chat";
+  const boundPaneId = pane?.pane_id;
+  useEffect(() => {
+    if (!boundView || !boundPaneId || storedView === boundView) return;
+    setPaneView(s.activeConnectionId, boundPaneId, boundView);
+  }, [boundPaneId, boundView, s.activeConnectionId, storedView]);
+  // Taking it over counts too: nothing is typed into the pane meanwhile.
+  const conversationOwnsPane =
+    conversationOwns(conversation?.state) || !!conversation?.handing;
+  // Handed back, the holder resumes claude, which Herdr reports a moment
+  // later: the chat stays a while for it.
+  const heldUntilRef = useRef(0);
+  if (conversationOwnsPane) heldUntilRef.current = Date.now() + 20_000;
+  heldAgentRef.current =
+    pane && isConversationAgent(pane.agent)
+      ? { paneId: pane.pane_id, agent: pane.agent }
+      : pane &&
+          heldAgent &&
+          (conversationOwnsPane || Date.now() < heldUntilRef.current)
+        ? { paneId: pane.pane_id, agent: heldAgent }
+        : null;
+  const conversationOwnsRef = useRef(conversationOwnsPane);
+  conversationOwnsRef.current = conversationOwnsPane;
+  const chatState = conversation?.state ?? null;
+  // The pane's agent as the user reads it ("Claude", "Maki").
+  const agentName = agentDisplayName(chatState?.agent ?? pane?.agent);
+  // The user's "Switch to conversation mode" (toolbar, phone, shortcut):
+  // asked once Claude is not busy, shown on the terminal meanwhile.
+  const conversationSwitch = useConversationSwitch({
+    client: connectionClient,
+    paneId: modeBound ? pane?.pane_id : null,
+    phase: chatState?.phase ?? null,
+    handing: !!conversation?.handing,
+    agentStatus: pane?.agent_status,
+  });
+  // A refusal of the user's switch, shown until put away or asked again.
+  const [refusalShown, setRefusalShown] = useState<string | null>(null);
+  const switchRefusal = conversation?.refusal ?? null;
+  useEffect(() => setRefusalShown(switchRefusal), [switchRefusal]);
+  // Refused for another Claude on the session: where it is, as the
+  // sidebar names it.
+  const refusalWriter = conversation?.refusalWriter ?? null;
+  const refusalWriterPlace = useStoreSelector((state) =>
+    refusalWriter
+      ? otherWriterPlaceIn(refusalWriter, {
+          workspaces: state.workspaces,
+          tabs: state.tabs,
+          connection: state.connections.find(
+            (connection) => connection.id === terminalIdentity.connectionId,
+          ),
+        })
+      : "",
+  );
+  /** The user's own switch, from wherever it is asked. */
+  const switchToConversation = () => {
+    setRefusalShown(null);
+    // Stopped in the pane's shell (Ctrl+Z): its job is brought back (fg).
+    if (pane?.suspended_conversation) {
+      const paneId = pane.pane_id;
+      void foregroundConversation(connectionClient, paneId).then((result) => {
+        if (!result.ok)
+          store.notify({
+            kind: "error",
+            message: "The conversation was not brought back",
+            detail: result.reason,
+          });
+      });
+      return;
+    }
+    conversationSwitch.request();
+  };
+  /** "Open in terminal": the user hands the session back. */
+  const openInTerminal = () => {
+    if (!pane) return;
+    void requestAgentChatHandover(connectionClient, pane.pane_id, "terminal");
+  };
+  /**
+   * Ctrl+Z (or the chat header's Suspend): the conversation is suspended
+   * as a job of the pane's shell; `fg` there brings it back.
+   */
+  const [suspending, setSuspending] = useState(false);
+  const suspendToShell = (title: string | null) => {
+    if (!pane) return;
+    setSuspending(true);
+    void suspendConversation(connectionClient, pane.pane_id, title).finally(
+      () => setSuspending(false),
+    );
+  };
+  // A voice chat handed to this pane (the router switched to it) has no
+  // chat to go on in terminal mode: it ends here, and says why.
+  const voicePaneId = pane?.pane_id;
+  useEffect(() => {
+    const connectionId = s.activeConnectionId;
+    if (boundView !== "terminal" || !voicePaneId || !connectionId) return;
+    if (!voiceHandoffPending(connectionId, voicePaneId)) return;
+    const handed = takeVoiceHandoff(connectionId, voicePaneId);
+    if (!handed) return;
+    store.notify({
+      kind: "info",
+      message: "That session is in terminal mode",
+      detail: `Voice chat ended: it talks to ${agentName} in conversation mode only. Switch the session to conversation mode to talk to it.${
+        handed.message ? ` Not sent: "${handed.message}"` : ""
+      }`,
+      autoDismissMs: 10_000,
+    });
+  }, [boundView, s.activeConnectionId, voicePaneId]);
+  const modeBoundRef = useRef(modeBound);
+  modeBoundRef.current = modeBound;
+  const switchToConversationRef = useRef(switchToConversation);
+  switchToConversationRef.current = switchToConversation;
+  const openInTerminalRef = useRef(openInTerminal);
+  openInTerminalRef.current = openInTerminal;
+  // Not working: blocked on a question, or one Herdr does not report yet (a
+  // new session's "trust this folder?", before Claude's hooks run). Its
+  // screen is not read while conversation mode has the session: the
+  // terminal only holds the pane then.
+  const agentWaiting =
+    chatShown &&
+    !conversationOwnsPane &&
+    pane?.agent_status.toLowerCase() !== "working";
+  // What the agent's permission hook waits on: its dialog is held back.
+  const reviewState = useReviewState();
+  const permissionPrompt = pane
+    ? paneAgentPrompt(reviewState.prompts, s.activeConnectionId, pane.pane_id)
+    : undefined;
+  const chatShownRef = useRef(chatShown);
+  chatShownRef.current = chatShown;
+  useEffect(() => {
+    if (chatShown) termRef.current?.textarea?.blur();
+  }, [chatShown]);
+  const agentWorking =
+    chatShown &&
+    !conversationOwnsPane &&
+    pane?.agent_status.toLowerCase() === "working";
+  const [agentPrompt, setAgentPrompt] = useState<AgentPrompt | null>(null);
+  const [agentActivity, setAgentActivity] = useState<AgentActivity | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!agentWaiting && !agentWorking) {
+      setAgentPrompt(null);
+      setAgentActivity(null);
+      return;
+    }
+    // What the agent asks, and what it says it is doing, are only on its
+    // screen, and change as it goes.
+    const read = () => {
+      const term = termRef.current;
+      if (!term) return;
+      const screen = terminalScreenLines(term);
+      // A menu can be up while the agent still counts as working (its
+      // question before the hooks say it waits): read both then.
+      setAgentPrompt((current) => {
+        const buffer = term.buffer.active;
+        const next = parseAgentPrompt(screen, (row, column) => {
+          const cell = buffer.getLine(buffer.baseY + row)?.getCell(column);
+          return !!cell && !cell.isBgDefault();
+        });
+        return JSON.stringify(current) === JSON.stringify(next)
+          ? current
+          : next;
+      });
+      if (agentWorking)
+        setAgentActivity((current) => {
+          const next = parseAgentActivity(screen);
+          return current?.word === next?.word &&
+            current?.detail === next?.detail
+            ? current
+            : next;
+        });
+    };
+    read();
+    // Read again as soon as the screen changes (a key moved the menu's
+    // cursor), once a frame at most; the timer catches a terminal attached
+    // later.
+    let frame: number | null = null;
+    const written = termRef.current?.onWriteParsed(() => {
+      if (frame === null)
+        frame = requestAnimationFrame(() => {
+          frame = null;
+          read();
+        });
+    });
+    const timer = window.setInterval(read, 1000);
+    return () => {
+      window.clearInterval(timer);
+      written?.dispose();
+      if (frame !== null) cancelAnimationFrame(frame);
+    };
+  }, [agentWaiting, agentWorking]);
   /**
    * Takes a loopback link so the user can forward it instead of opening an
    * address that belongs to the remote host. Returns false for anything it
@@ -637,79 +916,6 @@ export function TerminalView({
   forwardsRef.current = s.forwards;
   const forwardableRef = useRef(false);
   forwardableRef.current = canForwardPorts(forwardConnection?.type);
-  // An agent pane can show its conversation as a chat instead of its
-  // terminal, which keeps running underneath.
-  const chatAvailable = !!pane && paneHasAgentHistory(pane);
-  const chatShown =
-    usePaneView(s.activeConnectionId, pane?.pane_id) === "chat" &&
-    chatAvailable;
-  // Not working: blocked on a question, or one Herdr does not report yet (a
-  // new session's "trust this folder?", before Claude's hooks run).
-  const agentWaiting =
-    chatShown && pane?.agent_status.toLowerCase() !== "working";
-  const chatShownRef = useRef(chatShown);
-  chatShownRef.current = chatShown;
-  useEffect(() => {
-    if (chatShown) termRef.current?.textarea?.blur();
-  }, [chatShown]);
-  const agentWorking =
-    chatShown && pane?.agent_status.toLowerCase() === "working";
-  const [agentPrompt, setAgentPrompt] = useState<AgentPrompt | null>(null);
-  const [agentActivity, setAgentActivity] = useState<AgentActivity | null>(
-    null,
-  );
-  useEffect(() => {
-    if (!agentWaiting && !agentWorking) {
-      setAgentPrompt(null);
-      setAgentActivity(null);
-      return;
-    }
-    // What the agent asks, and what it says it is doing, are only on its
-    // screen, and change as it goes.
-    const read = () => {
-      const term = termRef.current;
-      if (!term) return;
-      const screen = terminalScreenLines(term);
-      // A menu can be up while the agent still counts as working (its
-      // question before the hooks say it waits): read both then.
-      setAgentPrompt((current) => {
-        const buffer = term.buffer.active;
-        const next = parseAgentPrompt(screen, (row, column) => {
-          const cell = buffer.getLine(buffer.baseY + row)?.getCell(column);
-          return !!cell && !cell.isBgDefault();
-        });
-        return JSON.stringify(current) === JSON.stringify(next)
-          ? current
-          : next;
-      });
-      if (agentWorking)
-        setAgentActivity((current) => {
-          const next = parseAgentActivity(screen);
-          return current?.word === next?.word &&
-            current?.detail === next?.detail
-            ? current
-            : next;
-        });
-    };
-    read();
-    // Read again as soon as the screen changes (a key moved the menu's
-    // cursor), once a frame at most; the timer catches a terminal attached
-    // later.
-    let frame: number | null = null;
-    const written = termRef.current?.onWriteParsed(() => {
-      if (frame === null)
-        frame = requestAnimationFrame(() => {
-          frame = null;
-          read();
-        });
-    });
-    const timer = window.setInterval(read, 1000);
-    return () => {
-      window.clearInterval(timer);
-      written?.dispose();
-      if (frame !== null) cancelAnimationFrame(frame);
-    };
-  }, [agentWaiting, agentWorking]);
   const canClosePane = !!pane && paneCanClose(s.panes, pane.pane_id);
   const paneZoomed =
     s.layout?.zoomed === true && s.layout.focused_pane_id === pane?.pane_id;
@@ -871,10 +1077,10 @@ export function TerminalView({
   useEffect(() => {
     const targetSnapshot = () => {
       const state = store.get();
-      const active = activePaneIdForSnapshot(state);
+      const active = focusedPaneIdForSnapshot(state);
       return JSON.stringify([
         active,
-        state.panes.find((p) => p.pane_id === active)?.terminal_id,
+        paneInSnapshot(state, active)?.terminal_id,
         state.activeConnectionId,
         state.connectionGeneration,
         state.status,
@@ -929,9 +1135,9 @@ export function TerminalView({
           epoch !== pathInsertionEpochRef.current ||
           !connectionClient.isCurrent() ||
           !isActivePaneRef.current ||
-          activePaneIdForSnapshot(current) !== destinationPaneId ||
-          current.panes.find((p) => p.pane_id === destinationPaneId)
-            ?.terminal_id !== terminalId ||
+          focusedPaneIdForSnapshot(current) !== destinationPaneId ||
+          paneInSnapshot(current, destinationPaneId)?.terminal_id !==
+            terminalId ||
           (isMobileLayout() && composerModeRef.current !== "direct") ||
           terminalComposerSubmissionPending(key) ||
           !(await pasteUploadedPathRef.current?.(text, destinationPaneId))
@@ -959,6 +1165,7 @@ export function TerminalView({
       if (
         chatShownRef.current ||
         !isActivePaneRef.current ||
+        !ownsKeyboardRef.current ||
         composerEditingRef.current ||
         touchSelectionRef.current?.active === true
       )
@@ -969,6 +1176,7 @@ export function TerminalView({
           if (
             !connectionClient.isCurrent() ||
             !isActivePaneRef.current ||
+            !ownsKeyboardRef.current ||
             composerEditingRef.current ||
             touchSelectionRef.current?.active === true ||
             shouldAvoidVirtualKeyboard()
@@ -1015,12 +1223,18 @@ export function TerminalView({
     return () => observer.disconnect();
   }, []);
   const focusChatSoon = useCallback(() => {
-    if (!isActivePaneRef.current || shouldAvoidVirtualKeyboard()) return;
+    if (
+      !isActivePaneRef.current ||
+      !ownsKeyboardRef.current ||
+      shouldAvoidVirtualKeyboard()
+    )
+      return;
     let tries = 0;
     const attempt = () => {
       if (
         !connectionClient.isCurrent() ||
         !isActivePaneRef.current ||
+        !ownsKeyboardRef.current ||
         !chatShownRef.current
       )
         return;
@@ -1079,7 +1293,10 @@ export function TerminalView({
   }, [container]);
   const relayViewportFor = useCallback(
     (size: { cols: number; rows: number }) => {
-      if (!isActivePaneRef.current) return null;
+      // The relay sizes the displayed tab; the overlay floating above it
+      // must not reflow every pane underneath when it opens or resizes.
+      if (!isActivePaneRef.current || paneScopeRef.current === "overlay")
+        return null;
       const relaySize = terminalRelayViewportSize(
         size,
         paneLayoutRef.current,
@@ -1099,10 +1316,16 @@ export function TerminalView({
     [terminalIdentity],
   );
   useEffect(() => {
-    if (!isActivePane) return;
+    if (!isActivePane || !s.ownsKeyboard) return;
     if (chatShown) focusChatSoon();
     else focusTerminalSoon();
-  }, [focusChatSoon, focusTerminalSoon, isActivePane, chatShown]);
+  }, [
+    focusChatSoon,
+    focusTerminalSoon,
+    isActivePane,
+    chatShown,
+    s.ownsKeyboard,
+  ]);
   useEffect(() => watchTerminalOverlayPointer(document), []);
   useEffect(() => {
     if (!canShowAgentHistory && agentHistoryOpen) setAgentHistoryOpen(false);
@@ -1110,13 +1333,15 @@ export function TerminalView({
   useEffect(() => {
     if (!isActivePane || !canShowAgentHistory) return;
     const onKey = (e: KeyboardEvent) => {
+      // The shortcut first: a page-wide query on every key typed costs a
+      // long chat's page more than the key itself.
+      if (e.defaultPrevented || !shortcutMatches(e, "terminal.history")) return;
       if (
-        e.defaultPrevented ||
-        document.querySelector(".modal-backdrop, .command-popover")
+        document.querySelector(
+          ".configuration-page, .modal-backdrop, .command-popover",
+        )
       )
         return;
-      const isHistoryShortcut = shortcutMatches(e, "terminal.history");
-      if (!isHistoryShortcut) return;
       if (
         isEditableElement(e.target) &&
         !(e.target as HTMLElement).closest(".xterm")
@@ -1144,17 +1369,64 @@ export function TerminalView({
       if (
         e.defaultPrevented ||
         !shortcutMatches(e, "pane.chat") ||
-        document.querySelector(".modal-backdrop, .command-popover")
+        document.querySelector(
+          ".configuration-page, .modal-backdrop, .agent-tasks-backdrop, .command-popover",
+        )
       )
         return;
       e.preventDefault();
       e.stopPropagation();
-      togglePaneView(s.activeConnectionId, paneId);
+      // A Claude pane's view is its mode's: the shortcut is the user's
+      // switch, both ways.
+      if (modeBoundRef.current) {
+        if (chatShownRef.current) openInTerminalRef.current();
+        else switchToConversationRef.current();
+      } else togglePaneView(s.activeConnectionId, paneId);
     };
     window.addEventListener("keydown", onKey, { capture: true });
     return () =>
       window.removeEventListener("keydown", onKey, { capture: true });
   }, [chatAvailable, isActivePane, pane, s.activeConnectionId]);
+
+  // What a Claude pane runs on the side: its chat opens its own list, and
+  // over the terminal this one. The shortcut asks whichever shows.
+  const [tasksOpen, setTasksOpen] = useState(false);
+  const [tasksTaskId, setTasksTaskId] = useState<string | null>(null);
+  const tasksPaneId =
+    pane && supportsAgentTasks(pane.agent) ? pane.pane_id : null;
+  useEffect(() => {
+    if (!tasksPaneId || chatShown) {
+      setTasksOpen(false);
+      return;
+    }
+    return onAgentTasksRequest(tasksPaneId, (request) => {
+      if (request) {
+        setTasksTaskId(request.taskId);
+        setTasksOpen(true);
+        return;
+      }
+      setTasksTaskId(null);
+      setTasksOpen((shown) => !shown);
+    });
+  }, [chatShown, tasksPaneId]);
+  useEffect(() => {
+    if (!isActivePane || !tasksPaneId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (
+        e.defaultPrevented ||
+        e.repeat ||
+        !shortcutMatches(e, "pane.tasks") ||
+        document.querySelector(".modal-backdrop, .command-popover") ||
+        !requestAgentTasks(tasksPaneId)
+      )
+        return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () =>
+      window.removeEventListener("keydown", onKey, { capture: true });
+  }, [isActivePane, tasksPaneId]);
 
   const blurTerminalInput = () => {
     termRef.current?.textarea?.blur();
@@ -3406,12 +3678,14 @@ export function TerminalView({
             // Attaching a split focuses it in Herdr, even in the background.
             // Restore the current selection after each completed attach; use
             // current state so a late response cannot revive an old selection.
+            // Herdr keeps one focus per tab: restore this pane's own tab.
             const current = store.get();
-            const selectedPaneId = activePaneIdForSnapshot(current);
+            const selectedPaneId = activePaneIdForSnapshot(
+              scopedPaneState(current, paneScopeRef.current),
+            );
             focusTerminalEndpoint(
               connectionClient,
-              current.panes.find((p) => p.pane_id === selectedPaneId)
-                ?.terminal_id,
+              paneInSnapshot(current, selectedPaneId)?.terminal_id,
             );
             focusTerminalSoon();
             // Resizes observed while the attach was in flight are dropped by
@@ -3658,6 +3932,15 @@ export function TerminalView({
     if (composerShortcutsVisible) setMobileKeysOpen(false);
   }, [composerShortcutsVisible]);
 
+  const createWorkspaceDialog = (
+    <CreateWorkspaceDialog
+      open={workspaceDirectory !== null}
+      initialCwd={workspaceDirectory ?? ""}
+      initialName={directoryPreviewName(workspaceDirectory ?? "")}
+      onClose={() => setWorkspaceDirectory(null)}
+    />
+  );
+
   if (!pane) {
     return (
       <>
@@ -3689,6 +3972,38 @@ export function TerminalView({
                   <span>Loading terminal</span>
                 </div>
               ) : null
+            ) : s.status === "connected" &&
+              !s.connectionPaused &&
+              paneScope === "main" ? (
+              <div className="terminal-empty-stack terminal-start">
+                <SquareTerminal
+                  size={34}
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+                <h2>
+                  {s.hasWorkspaces
+                    ? "Resume a session"
+                    : "Open your first terminal"}
+                </h2>
+                <p>
+                  {s.hasWorkspaces
+                    ? "Select a workspace to open its terminal."
+                    : "Create a workspace to start a shell in your project folder."}
+                </p>
+                {s.hasWorkspaces ? (
+                  <button type="button" onClick={openWorkspaceList}>
+                    Choose workspace
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setWorkspaceDirectory("")}
+                  >
+                    New workspace
+                  </button>
+                )}
+              </div>
             ) : (
               <span className="muted">
                 Select a workspace or agent to open its terminal.
@@ -3696,6 +4011,7 @@ export function TerminalView({
             )}
           </HerdrSetupCard>
         </div>
+        {createWorkspaceDialog}
         <MessageDialog
           open={!!uploadError}
           title="Upload Failed"
@@ -3706,6 +4022,7 @@ export function TerminalView({
     );
   }
 
+  const paneDirectory = pane.foreground_cwd || pane.cwd;
   const composerDraftKey = terminalComposerDraftKey(
     s.activeConnectionId,
     s.connectionGeneration,
@@ -3783,12 +4100,7 @@ export function TerminalView({
             document.body,
           )
         : null}
-      <CreateWorkspaceDialog
-        open={workspaceDirectory !== null}
-        initialCwd={workspaceDirectory ?? ""}
-        initialName={directoryPreviewName(workspaceDirectory ?? "")}
-        onClose={() => setWorkspaceDirectory(null)}
-      />
+      {createWorkspaceDialog}
       {reviewSelection &&
       !reviewSelection.composing &&
       touchHandles.length === 0
@@ -3987,6 +4299,8 @@ export function TerminalView({
         : null}
       <AnnotationComposerPopover
         draft={reviewSelection?.composing ? reviewSelection : null}
+        // The pane's agent reads it on the pane's host.
+        onAddImage={(file) => uploadedImageMarkdown(connectionClient, file)}
         onClose={() => {
           touchSelectionRef.current?.reset();
           setReviewSelection(null);
@@ -4049,21 +4363,124 @@ export function TerminalView({
               if (event.target === event.currentTarget) focusTerminalInput();
             }}
           />
+          {tasksOpen && !chatShown && pane ? (
+            <PaneAgentTasksSheet
+              key={tasksTaskId ?? ""}
+              pane={pane}
+              initialTaskId={tasksTaskId}
+              onClose={() => setTasksOpen(false)}
+            />
+          ) : null}
+          {conversationOwnsPane && !chatShown ? (
+            // Between the modes: nothing is typed into the pane meanwhile.
+            <div className="terminal-conversation-layer">
+              <div className="terminal-conversation-notice" role="status">
+                <strong>
+                  {suspending
+                    ? "Suspending the conversation\u2026"
+                    : chatState?.phase === "to_terminal" ||
+                        conversation?.handing === "terminal"
+                      ? `Opening ${agentName} in the terminal\u2026`
+                      : chatState?.phase === "to_conversation" ||
+                          conversation?.handing === "conversation"
+                        ? "Switching to conversation mode\u2026"
+                        : "This session is in conversation mode"}
+                </strong>
+                <p>
+                  {suspending
+                    ? "The shell's prompt comes back; fg there brings the conversation back."
+                    : chatState?.phase === "to_terminal" ||
+                        conversation?.handing === "terminal"
+                      ? `${agentName} resumes here in a moment.`
+                      : `${agentName} in the terminal closes, and its chat shows once conversation mode has the session.`}
+                </p>
+              </div>
+            </div>
+          ) : null}
+          {claudePane && !chatShown ? (
+            <LimitPauseStrip client={connectionClient} paneId={pane.pane_id} />
+          ) : null}
+          {modeBound &&
+          !chatShown &&
+          !conversationOwnsPane &&
+          (conversationSwitch.state !== "none" ||
+            refusalShown ||
+            (chatState?.queue.length ?? 0) > 0) ? (
+            <TerminalModeStrip
+              state={conversationSwitch.state}
+              refusal={refusalShown}
+              writer={refusalWriter}
+              writerPlace={refusalWriterPlace}
+              queued={chatState?.queue.length ?? 0}
+              agentName={agentName}
+              onSwitch={switchToConversation}
+              onCancel={conversationSwitch.cancel}
+              onDismiss={() => setRefusalShown(null)}
+              onGoToWriter={() => {
+                if (refusalWriter)
+                  void store.jumpToConnectionPane(
+                    terminalIdentity.connectionId,
+                    refusalWriter.pane_id,
+                  );
+              }}
+              onQuitWriter={() => {
+                if (!refusalWriter) return;
+                setRefusalShown(null);
+                conversationSwitch.quitAndSwitch(refusalWriter.pane_id);
+              }}
+            />
+          ) : null}
+          {pane.suspended_conversation && !chatShown ? (
+            <SuspendedConversationStrip
+              key={pane.suspended_conversation.suspended_at}
+              title={pane.suspended_conversation.title}
+              agentName={agentName}
+              onForeground={() =>
+                foregroundConversation(connectionClient, pane.pane_id)
+              }
+            />
+          ) : null}
+          {permissionPrompt && !chatShown && !conversationOwnsPane ? (
+            <div className="terminal-permission-layer">
+              <AgentPermissionCard prompt={permissionPrompt} compact />
+            </div>
+          ) : null}
           {chatShown ? (
             <div className="terminal-chat-layer" ref={chatLayerRef}>
               <AgentHistoryDrawer
-                pane={pane}
+                pane={agentPane ?? pane}
                 open
                 embedded
                 paneChat={{
                   prompt: agentPrompt,
                   activity: agentActivity,
+                  permission: permissionPrompt,
+                  // A Claude chat is its conversation mode: the terminal
+                  // comes back by handing the session back.
+                  ...(modeBound ? { onSuspend: suspendToShell } : {}),
+                  onShowTerminal: modeBound
+                    ? openInTerminal
+                    : () => {
+                        setPaneView(
+                          s.activeConnectionId,
+                          pane.pane_id,
+                          "terminal",
+                        );
+                        focusTerminalSoon();
+                      },
+                  modeBound,
                   active: isActivePane,
-                  onShowTerminal: () => {
-                    setPaneView(s.activeConnectionId, pane.pane_id, "terminal");
-                    focusTerminalSoon();
+                  // Nothing is typed into, nor read from, a terminal that
+                  // only holds the pane for conversation mode.
+                  onKeys: (text) => {
+                    if (!conversationOwnsRef.current)
+                      void store.sendText(pane.pane_id, text);
                   },
-                  onKeys: (text) => void store.sendText(pane.pane_id, text),
+                  readScreen: () =>
+                    termRef.current && !conversationOwnsRef.current
+                      ? terminalScreenLines(termRef.current)
+                      : [],
+                  conversation,
                   composerTarget:
                     isMobileLayout() && isActivePane ? mobileInputTarget : null,
                 }}
@@ -4230,8 +4647,58 @@ export function TerminalView({
           className={`terminal-pane-toolbar${chatShown ? " is-over-chat" : ""}`}
           aria-label="Pane actions"
         >
-          {/* Over a chat, its own top row shows the terminal. */}
-          {chatAvailable && !chatShown ? (
+          {paneDirectory && !chatShown && paneScope === "main" ? (
+            <button
+              type="button"
+              className="pane-directory"
+              title={"Copy working directory\n" + paneDirectory}
+              onPointerDown={preventPaneActionFocus}
+              onClick={() => {
+                void copyTextFromUserGesture(paneDirectory).then(
+                  () =>
+                    store.notify({
+                      kind: "info",
+                      message: "Working directory copied",
+                      autoDismissMs: 1800,
+                    }),
+                  (error) =>
+                    store.notify({
+                      kind: "error",
+                      message: "Copy failed",
+                      detail: String(error),
+                    }),
+                );
+              }}
+            >
+              <Folder size={14} aria-hidden="true" />
+              <span>
+                {directoryPreviewName(paneDirectory) || paneDirectory}
+              </span>
+            </button>
+          ) : null}
+          {/* Over a chat, its own top row shows the terminal. A Claude
+              pane's terminal offers its switch to conversation mode. */}
+          {modeBound && !chatShown ? (
+            <button
+              type="button"
+              className="terminal-pane-action is-labelled"
+              title={shortcutTitle(
+                conversationSwitch.busy
+                  ? `Switch to conversation mode once ${agentName}'s turn ends`
+                  : "Switch to conversation mode",
+                "pane.chat",
+              )}
+              aria-label="Switch to conversation mode"
+              disabled={
+                conversationOwnsPane || conversationSwitch.state !== "none"
+              }
+              onPointerDown={preventPaneActionFocus}
+              onClick={switchToConversation}
+            >
+              <MessagesSquare size={14} />
+              <span>Conversation mode</span>
+            </button>
+          ) : chatAvailable && !chatShown ? (
             <button
               type="button"
               className="terminal-pane-action"
@@ -4245,6 +4712,46 @@ export function TerminalView({
               <MessagesSquare size={14} />
             </button>
           ) : null}
+          {/* Paused by a usage limit: when it resumes, Resume now,
+              Don't resume. */}
+          {claudePane ? (
+            <LimitPauseChip
+              client={connectionClient}
+              paneId={pane.pane_id}
+              onError={(message) =>
+                store.notify({
+                  kind: "error",
+                  message: "Could not resume the session",
+                  detail: message,
+                })
+              }
+            />
+          ) : null}
+          {/* The session's model, account and launch profile, Run with:
+              another, Continue with after a limit. Over a chat, its
+              header has the chip. */}
+          <ProfileChip
+            client={connectionClient}
+            paneId={pane.pane_id}
+            enabled={claudePane && !chatShown}
+            agentStatus={pane.agent_status}
+            showModel
+            chatMode={false}
+            onError={(message) =>
+              store.notify({
+                kind: "error",
+                message: "Profile switch refused",
+                detail: message,
+              })
+            }
+          />
+          {/* Another agent's terminal (Pi, Codex): the model it names. */}
+          <ModelChip
+            client={connectionClient}
+            paneId={pane.pane_id}
+            enabled={!claudePane && !!agentPane?.agent && !chatShown}
+            agentStatus={pane.agent_status}
+          />
           {s.endpointAvailability[pane.terminal_id] &&
           store.terminalScrollReason(pane.terminal_id) ? (
             <span
@@ -4257,26 +4764,31 @@ export function TerminalView({
           ) : null}
           {!paneZoomed ? (
             <>
-              <button
-                type="button"
-                className="terminal-pane-action"
-                title="Split pane right"
-                aria-label="Split pane right"
-                onPointerDown={preventPaneActionFocus}
-                onClick={() => store.splitPane(pane.pane_id, "right")}
-              >
-                <Columns2 size={14} />
-              </button>
-              <button
-                type="button"
-                className="terminal-pane-action"
-                title="Split pane down"
-                aria-label="Split pane down"
-                onPointerDown={preventPaneActionFocus}
-                onClick={() => store.splitPane(pane.pane_id, "down")}
-              >
-                <Rows2 size={14} />
-              </button>
+              {/* In the overlay, its title bar has the splits. */}
+              {paneScope === "overlay" ? null : (
+                <>
+                  <button
+                    type="button"
+                    className="terminal-pane-action"
+                    title="Split pane right"
+                    aria-label="Split pane right"
+                    onPointerDown={preventPaneActionFocus}
+                    onClick={() => store.splitPane(pane.pane_id, "right")}
+                  >
+                    <Columns2 size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="terminal-pane-action"
+                    title="Split pane down"
+                    aria-label="Split pane down"
+                    onPointerDown={preventPaneActionFocus}
+                    onClick={() => store.splitPane(pane.pane_id, "down")}
+                  >
+                    <Rows2 size={14} />
+                  </button>
+                </>
+              )}
               <PaneMoveMenu
                 paneId={pane.pane_id}
                 layout={s.layout}
@@ -4308,7 +4820,30 @@ export function TerminalView({
               <X size={14} />
             </button>
           ) : null}
+          {/* Over a chat it ends the chat's header: Zen's way out joins it. */}
+          {chatShown ? (
+            <ZenDock buttonClassName="terminal-pane-action" />
+          ) : null}
         </div>
+        {isMobileLayout() && isActivePane && !chatShown && claudePane ? (
+          <div className="terminal-mobile-profile">
+            <ProfileChip
+              client={connectionClient}
+              paneId={pane.pane_id}
+              enabled
+              agentStatus={pane.agent_status}
+              showModel
+              chatMode={false}
+              onError={(message) =>
+                store.notify({
+                  kind: "error",
+                  message: "Profile switch refused",
+                  detail: message,
+                })
+              }
+            />
+          </div>
+        ) : null}
         {s.connectionPaused ? (
           <div className="terminal-loading" role="status" aria-live="polite">
             <span className="terminal-loading-dot" />
